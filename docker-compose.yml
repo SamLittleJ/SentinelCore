@@ -2,7 +2,7 @@
 
 services:
   postgres:
-    image: postgres:17@sha256:a63c1ea3f6a3a5a1621f97d2aba3b30faecfab4224c1b0000cc85ced57bb1939
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
     container_name: sentinelcore-postgres
     restart: unless-stopped
     environment:
@@ -35,7 +35,7 @@ services:
       - sentinelcore_prometheus_data:/prometheus
 
   grafana:
-    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     container_name: sentinelcore-grafana
     restart: unless-stopped
     network_mode: host
