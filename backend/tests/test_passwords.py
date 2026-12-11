@@ -396,7 +396,7 @@ def test_the_cli_resets_any_password_and_signs_out(
 
     cli.main(["reset-password", "--email", "Owner@Example.com"])
 
-    assert "signed out 1 session(s)" in capsys.readouterr().out
+    assert "signed out every session" in capsys.readouterr().out
     assert client.get("/users/me", headers=owner).status_code == 401
     assert log_in(client, "owner", NEW_PASSWORD).status_code == 200
     (event,) = events_of(db_session, SecurityEventType.PASSWORD_RESET)

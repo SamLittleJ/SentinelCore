@@ -125,11 +125,10 @@ def _reset_password(email: str) -> None:
         user = get_user_by_email(db, email.lower())
         if user is None:
             raise SystemExit(f"No account has the email {email}.")
-        revoked = reset_password_from_cli(db, user, password)
-    print(
-        f"Reset the password of {user.email} (user_id={user.id}) and signed out "
-        f"{revoked} session(s)."
-    )
+        shown = f"{user.email} (user_id={user.id})"
+        # Not its count: CodeQL takes the result of a "password" function for one.
+        reset_password_from_cli(db, user, password)
+    print(f"Reset the password of {shown} and signed out every session.")
 
 
 def _grant_api_login() -> None:
