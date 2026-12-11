@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ActivityTable } from '@/features/account/ActivityTable'
+import { PasswordSection } from '@/features/account/PasswordSection'
 import { ALERT_SEVERITIES } from '@/features/account/api'
 import { useMyActivitySummary, useMySessions } from '@/features/account/hooks'
 import { useCurrentUser } from '@/features/auth/hooks'
@@ -62,6 +63,8 @@ export function MyOverviewPage() {
           </dd>
         </dl>
       </section>
+
+      <PasswordSection />
     </div>
   )
 }

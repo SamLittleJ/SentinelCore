@@ -34,7 +34,17 @@ describe('account actions', () => {
       unlock: false,
       changeStatus: false,
       changeRole: false,
+      resetPassword: false,
     })
+  })
+
+  it("offers a reset link on the same hierarchy as an account's status", () => {
+    expect(accountActions(actor('admin'), target('user'), NOW).actions.resetPassword).toBe(true)
+    expect(accountActions(actor('admin'), target('admin'), NOW).actions.resetPassword).toBe(false)
+    expect(accountActions(actor('owner'), target('admin'), NOW).actions.resetPassword).toBe(true)
+    expect(
+      accountActions(actor('security_analyst'), target('user'), NOW).actions.resetPassword,
+    ).toBe(false)
   })
 
   it('offers unlocking only while a lock is in force', () => {

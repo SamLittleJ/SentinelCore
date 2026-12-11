@@ -237,6 +237,19 @@ Every response carries a Content Security Policy and the usual security headers 
 - `/docs` and `/redoc`, when turned on, are pages that load Swagger UI and ReDoc from a CDN: their policy allows those two packages only, and Swagger UI's inline script by its hash. Turned off, their paths get the API's policy, like any unknown path.
 - `HSTS_MAX_AGE` (seconds, `0` by default) adds `Strict-Transport-Security`. Set it only once the host is served over HTTPS.
 
+## Passwords
+
+| Endpoint | Who | What it does |
+|----------|-----|--------------|
+| `POST /users/me/password` | any signed-in account | Sets `new_password` when `current_password` is right, signs out every other session and returns `revoked_sessions`. `400` for a wrong current password or a new one equal to it; a wrong current password counts as a failed sign-in for the email, so it can lock the email out (`429` with `Retry-After`) |
+| `POST /admin/users/{id}/password-reset` | admin, owner | Makes a reset link for the account; requires `reason`; `201` with `prefix`, `expires_at` and `token`, shown once. Same hierarchy as the other account actions (only the owner acts on an admin) |
+| `POST /auth/password-resets/preview` | anyone with a token | The email and expiry of a reset link |
+| `POST /auth/password-resets/accept` | anyone with a token | Sets `password` and signs the account out everywhere; `204` |
+
+A reset token reads `scr_<prefix>_<secret>` and is built like an invitation: only a hash is stored, it works once, for `PASSWORD_RESET_EXPIRE_HOURS` (24 by default, 1-168), and a new link for the same account revokes the open one. It stops working when its author may no longer act on the account, when the account is deactivated or its organization suspended. Every unusable token gets the same `404`. The console builds the link as `/reset-password#<token>`, so the token stays out of access logs.
+
+On the server, `python -m app.cli reset-password --email <email>` sets any account's password, the owner's included, and signs it out everywhere. It asks for the password without echoing it, or reads `SENTINELCORE_NEW_PASSWORD`, and applies the same password policy.
+
 ## Sessions
 
 Every login creates a session, revocable through `/auth/logout`, `/auth/logout-all`, `DELETE /users/me/sessions/{id}` or, by an operator, `POST /admin/users/{id}/revoke-sessions`.

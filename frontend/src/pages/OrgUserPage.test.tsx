@@ -91,6 +91,13 @@ function serveAccount(account: User, history: SecurityEvent[] = []): Served {
       current = { ...current, is_active }
       return HttpResponse.json(current)
     }),
+    http.post(`${base}/password-reset`, async ({ request }) => {
+      await record('passwordReset', request)
+      return HttpResponse.json(
+        { prefix: 'a1b2c3d4', expires_at: new Date(Date.now() + 24 * HOUR).toISOString(), token: `scr_a1b2c3d4_${'example'.repeat(6)}` },
+        { status: 201 },
+      )
+    }),
     http.patch(`${base}/role`, async ({ request }) => {
       await record('role', request)
       const { role } = (served.bodies.role.at(-1) ?? {}) as { role: Role }
@@ -168,6 +175,7 @@ describe('organization account page', () => {
       'Blochează temporar',
       'Deblochează',
       'Dezactivează contul',
+      'Link de resetare a parolei',
     ])
   })
 
@@ -188,6 +196,7 @@ describe('organization account page', () => {
       'Blochează temporar',
       'Reactivează contul',
       'Schimbă rolul',
+      'Link de resetare a parolei',
     ])
   })
 
@@ -201,6 +210,25 @@ describe('organization account page', () => {
     await openAccount(ACTORS.security_analyst, ACTORS.owner)
     expect(screen.getByText(/Contul proprietarului este protejat/)).toBeInTheDocument()
     expect(actionButtons()).toEqual([])
+  })
+
+  it('makes a password reset link with a reason and shows it once', async () => {
+    const user = userEvent.setup()
+    const { served } = await openAccount(ACTORS.admin, mihai)
+
+    await user.click(screen.getByRole('button', { name: 'Link de resetare a parolei' }))
+    const form = screen.getByRole('form', { name: 'Link de resetare a parolei' })
+    await user.type(within(form).getByLabelText('Motiv'), 'Forgot it, confirmed by phone')
+    await user.click(within(form).getByRole('button', { name: 'Confirmă' }))
+
+    const panel = await screen.findByRole('region', { name: /^Link de resetare creat pentru/ })
+    // The token sits in the fragment, which browsers never send to a server.
+    expect(within(panel).getByText(/\/reset-password#scr_a1b2c3d4_(example){6}$/)).toBeInTheDocument()
+    expect(served.bodies.passwordReset).toEqual([{ reason: 'Forgot it, confirmed by phone' }])
+    await waitFor(() => expect(served.activityReads).toBe(2))
+
+    await user.click(within(panel).getByRole('button', { name: 'Am trimis link-ul' }))
+    expect(screen.queryByText(/scr_a1b2c3d4_example/)).not.toBeInTheDocument()
   })
 
   it('locks an account for the chosen time, with a reason', async () => {

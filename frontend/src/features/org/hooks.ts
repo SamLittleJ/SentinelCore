@@ -8,6 +8,7 @@ import {
   type AuditLog,
   createApiKey,
   createInvitation,
+  createPasswordReset,
   fetchApiKeys,
   fetchAuditLogs,
   fetchInvitations,
@@ -206,6 +207,17 @@ export function useAccountChange<Variables>(
     mutationFn: change,
     onSuccess: (user) => queryClient.setQueryData(userKey(userId), user),
     onSettled: (_user, error) => afterAction(error !== null),
+  })
+}
+
+/** A password reset link for the account. Its token lives only in the
+ * answer, so the mutation is dropped as soon as nothing watches it. */
+export function useCreatePasswordReset(userId: number) {
+  const afterAction = useAfterAccountAction(userId)
+  return useMutation({
+    mutationFn: (reason: string) => createPasswordReset(userId, reason),
+    gcTime: 0,
+    onSettled: (_result, error) => afterAction(error !== null),
   })
 }
 

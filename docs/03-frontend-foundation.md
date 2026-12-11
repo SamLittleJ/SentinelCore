@@ -948,3 +948,17 @@ On 2026-11-20 the Images CI run on `main` failed: Grype found five Critical and 
 ### 110. Trace context at nginx
 
 Phase E4 traces the API's requests (backend journal §448–452). A trace starts in the API, so `frontend/nginx/proxy.conf` sends `traceparent` and `tracestate` empty, which nginx does not forward; the API ignores them as well. No page changed; `npm test` 259 passed and `make cluster-check` finds each request's trace without the client's context.
+
+## Stage 27: Password change and reset links
+
+### 111. Pages and actions
+
+- `PasswordSection` on `/me` (`MyOverviewPage`) changes the password with the current one. The button stays off until the new password has 12 characters, differs from the current one and is repeated. After a change it says how many other sessions were closed and empties the fields. A wrong current password, the email's lockout (with the minutes left from `Retry-After`) and a network failure each have their own message.
+- The account page has a new action, "Password reset link" (`AccountActions`, `permissions.resetPassword`: admin and owner, not an admin on an admin). It asks for a reason, then shows the link once with a copy button, as invitations do.
+- `/reset-password#<token>` (`ResetPasswordPage`, public) previews the link, lets the person choose a password and sends them to the sign-in page with a notice. The token is read from the fragment, so it never reaches the server's access log.
+- The three new event types have labels in the personal and the organization views, in both languages.
+
+### 112. Local validation
+
+- `npm test`: 271 passed; new files `PasswordSection.test.tsx` and `ResetPasswordPage.test.tsx`.
+- End to end on a temporary database, headless Firefox over WebDriver BiDi, light and dark at 1440 px and dark at 390 px: password change, reset link, reset page, sign-in notice, used link refused, sign-in with the new password; 25 of 25 checks, no horizontal overflow, no CSP violation.

@@ -2,12 +2,13 @@ import { Navigate, type RouteObject } from 'react-router'
 
 import { AppShell } from '@/components/layout/AppShell'
 import { RequireAuth, RequireOrganizationAccess, RequireOwner } from '@/features/auth/guards'
-import { INVITE_PATH } from '@/features/auth/invitation-link'
+import { INVITE_PATH, RESET_PASSWORD_PATH } from '@/features/auth/invitation-link'
 import { AcceptInvitationPage } from '@/pages/AcceptInvitationPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MyActivityPage } from '@/pages/MyActivityPage'
 import { MyOverviewPage } from '@/pages/MyOverviewPage'
 import { MySessionsPage } from '@/pages/MySessionsPage'
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage'
 import { NotFoundPage } from '@/pages/SimplePages'
 import {
   OrgApiKeysPage,
@@ -23,6 +24,7 @@ import {
 export const appRoutes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: INVITE_PATH, element: <AcceptInvitationPage /> },
+  { path: RESET_PASSWORD_PATH, element: <ResetPasswordPage /> },
   {
     element: <RequireAuth />,
     children: [

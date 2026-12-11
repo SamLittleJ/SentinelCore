@@ -7,6 +7,7 @@ Usage, from the backend directory:
     python -m app.cli verify-audit-chain
     python -m app.cli compare-restore --restored-database sentinelcore_restore_check
     python -m app.cli create-owner --email owner@example.com --username owner
+    python -m app.cli reset-password --email owner@example.com
 
 `grant-api-login` lets the API's database role sign in with the password in
 DATABASE_URL; it runs as the owner of the tables (MIGRATIONS_DATABASE_URL),
@@ -27,6 +28,11 @@ live. It prints counts, never contents, and exits with 1 on any problem
 for it without echoing it, so it stays out of the shell history. With
 `--if-missing` an existing owner is not an error: the command says so and
 exits with 0, so a deployment can run it every time.
+
+`reset-password` sets a new password for any account and signs it out
+everywhere; it is how the owner, whom nobody can make a reset link for,
+recovers a forgotten password. The password comes from
+SENTINELCORE_NEW_PASSWORD or a prompt, as for `create-owner`.
 """
 
 import argparse
@@ -36,7 +42,7 @@ from typing import cast
 
 import psycopg
 from psycopg import sql
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -45,22 +51,32 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.logging import configure_logging
 from app.core.row_security import APP_ROLE, restrict_rows
-from app.schemas.user import UserCreate
+from app.schemas.user import NewPassword, UserCreate
 from app.services.audit_chain_service import verify_chains
+from app.services.password_service import reset_password_from_cli
 from app.services.restore_check import compare_restore
 from app.services.session_cleanup import run_session_cleanup
 from app.services.tenancy import SYSTEM
-from app.services.user_service import OwnerExistsError, create_owner
+from app.services.user_service import (
+    OwnerExistsError,
+    create_owner,
+    get_user_by_email,
+)
 
-# The name of an environment variable, not a password.
+# The names of environment variables, not passwords.
 OWNER_PASSWORD_ENV = "SENTINELCORE_OWNER_PASSWORD"  # nosec B105
+NEW_PASSWORD_ENV = "SENTINELCORE_NEW_PASSWORD"  # nosec B105
 
 
 def _owner_password() -> str:
-    password = os.environ.get(OWNER_PASSWORD_ENV)
+    return _password_from(OWNER_PASSWORD_ENV, "Owner password: ")
+
+
+def _password_from(env: str, prompt: str) -> str:
+    password = os.environ.get(env)
     if password:
         return password
-    password = getpass.getpass("Owner password: ")
+    password = getpass.getpass(prompt)
     if getpass.getpass("Repeat the password: ") != password:
         raise SystemExit("The passwords differ.")
     return password
@@ -93,6 +109,26 @@ def _create_owner(email: str, username: str, if_missing: bool) -> None:
                 "An account with this email or username already exists."
             ) from None
     print(f"Created the owner {owner.email} (user_id={owner.id}).")
+
+
+def _reset_password(email: str) -> None:
+    try:
+        password = TypeAdapter(NewPassword).validate_python(
+            _password_from(NEW_PASSWORD_ENV, "New password: ")
+        )
+    except ValidationError:
+        # Not the error itself: its input is the password.
+        raise SystemExit("The password must be 12 to 128 characters long.") from None
+
+    with SessionLocal() as db:
+        restrict_rows(db, SYSTEM)
+        user = get_user_by_email(db, email.lower())
+        if user is None:
+            raise SystemExit(f"No account has the email {email}.")
+        shown = f"{user.email} (user_id={user.id})"
+        # Not its count: CodeQL takes the result of a "password" function for one.
+        reset_password_from_cli(db, user, password)
+    print(f"Reset the password of {shown} and signed out every session.")
 
 
 def _grant_api_login() -> None:
@@ -219,6 +255,12 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Exit with 0, creating nothing, when an owner already exists.",
     )
+    reset_password_parser = commands.add_parser(
+        "reset-password",
+        help="Set a new password for an account and sign it out everywhere. "
+        f"The password comes from {NEW_PASSWORD_ENV} or a prompt.",
+    )
+    reset_password_parser.add_argument("--email", required=True)
 
     args = parser.parse_args(argv)
     configure_logging(settings.log_level, settings.log_format)
@@ -234,6 +276,8 @@ def main(argv: list[str] | None = None) -> None:
         _compare_restore(args.restored_database)
     elif args.command == "create-owner":
         _create_owner(args.email, args.username, args.if_missing)
+    elif args.command == "reset-password":
+        _reset_password(args.email)
 
 
 if __name__ == "__main__":

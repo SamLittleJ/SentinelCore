@@ -15,6 +15,7 @@ from app.api.routes import (
     invitations,
     metrics,
     organizations,
+    password_resets,
     runtime,
     security,
     users,
@@ -84,6 +85,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(organizations.router)
     app.include_router(invitations.router)
     app.include_router(invitations.public_router)
+    app.include_router(password_resets.public_router)
     app.include_router(ingest.router)
     # Falco's alerts: without a token, the path is an unknown one.
     if settings.falco_ingest_token is not None:

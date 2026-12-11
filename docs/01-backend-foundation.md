@@ -5737,3 +5737,29 @@ Since 2026-11-30 Images CI has failed on `main` and on every Dependabot pull req
 ### 482. glibc and OpenSSL in the API image
 
 After #120 Images CI failed on `main` again, this time on the API image: Debian 13 published libc6 and libc-bin 2.41-12+deb13u6 (CVE-2026-84243 and CVE-2026-136270) and OpenSSL 3.5.10-1~deb13u1 (nine high findings in libssl3t64, openssl and openssl-provider-legacy), and the pinned base image still had the older builds. The image now installs those versions next to the zlib1g pin, so Dependabot's newer Python digest (#130) is no longer needed for the fix. `make scan-images` reports no open finding and `make verify` passes.
+
+## Stage: password change and reset links
+
+### 483. Changing one's own password
+
+- `POST /users/me/password` (`app/services/password_service.py:change_password`) needs the current password. A wrong one is recorded as a failed sign-in for the email (`LOGIN_FAILED` in the audit log and as a security event), so it counts towards the email's lockout and the spray rules like a wrong password at sign-in; the attempt that reaches the limit locks the email and answers `429`. A locked email is refused before the password is checked.
+- On success the new password is hashed, every session but the current one is revoked, and `PASSWORD_CHANGED` is recorded. The new password follows the sign-up policy and must differ from the current one.
+
+### 484. Reset links made by an operator
+
+- `POST /admin/users/{id}/password-reset` (admin, owner) makes a token `scr_<prefix>_<secret>` with `app/core/secret_tokens.py`, like invitations: only a SHA-256 hash is stored, in the new table `password_resets` (organization column, RLS policy `organization_boundary`, grants for `sentinelcore_app`). A partial unique index allows one open link per account; a new link revokes the open one. It requires a reason and records `PASSWORD_RESET_CREATED` (warn).
+- Who may make one follows the other account actions (`may_reset_password`): nobody for themselves or the owner, only the owner for an admin, an analyst never. At use, `find_open_password_reset` checks again that the author still may, and that the account is active and its organization not suspended; any failure answers the same `404`.
+- `POST /auth/password-resets/preview` and `/accept` are public. Accepting sets the password, marks the link used, revokes every session of the account and records `PASSWORD_RESET`.
+- `python -m app.cli reset-password --email` sets any account's password from the server, the owner's included, for when no operator can sign in. The password comes from a prompt or `SENTINELCORE_NEW_PASSWORD`, is checked by the same policy and is never printed.
+- Migration `7c2e5b9d41a8` adds the three event types to both enums and the table. Its downgrade refuses to run while audit rows of the new types exist, since deleting them would break the sealed audit chain; otherwise it drops the table and recreates both enum types.
+
+### 485. What was found
+
+- The audit chain's migration test kept a read transaction open while it downgraded: dropping `password_resets` locks the tables its foreign keys point to (`organizations`, `users`), so the downgrade waited for the test and the test for the downgrade. The test now ends its transaction first. Earlier downgrades on that path had no foreign keys to those tables.
+- Gitleaks took a fake reset token in a frontend test for a real key; the test builds it from a repeated word, as the other tests do.
+
+### 486. Local validation
+
+- `make verify`: 15 of 15 (pytest 849, vitest 271).
+- Migration up, `alembic check`, down and up on a temporary database.
+- Mutations, each caught by `tests/test_passwords.py`: wrong current passwords never locking the email; the other sessions kept after a change; a used link accepted again; the author's right not checked again at use.

@@ -657,6 +657,9 @@ def test_the_migration_seals_the_history_already_recorded(db_session: Session) -
     were written, then the columns become required; going down and up again
     leaves the schema as it was."""
     acme = organization_id(db_session, "acme")
+    # Dropping tables with foreign keys locks the tables they point to: an
+    # open read here would make the downgrade wait forever.
+    db_session.rollback()
     config = Config()
     config.set_main_option("script_location", str(BACKEND / "migrations"))
     try:

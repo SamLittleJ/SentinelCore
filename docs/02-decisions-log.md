@@ -912,3 +912,12 @@ Decided in one design session, in rounds, each with a recommended answer:
 - The shell runs in a real API pod, not a probe, so the alert names a workload the runbook can act on. That choice is what found Falco's blind spot for long-running containers.
 - Actions that need code are notes in `docs/00`, not part of this phase: a check that opens a shell in an existing pod, the cause of the blind spot, and an alert on Falco's silence once Alertmanager exists (D2).
 
+
+## Password change and reset links
+
+- Grilled with TOTP (`mfa-totp`, 17 decisions) and split in two pull requests: password change and operator reset links first, TOTP second.
+- No email reset: the application sends no email. An admin or the owner makes a one-time link and passes it on a channel they trust; the server's command line covers the owner and a platform with no operator left.
+- A wrong current password counts as a failed sign-in, so a stolen session cannot be used to guess the password without hitting the lockout and the spray rules.
+- Changing the password signs out the other sessions but keeps the current one; using a reset link signs out all of them.
+- A link lasts 24 hours by default, works once, needs a reason, and is voided when its author loses the right to act on the account, as invitations are.
+- The migration's downgrade refuses to delete audit rows of the new types, since they are part of the sealed chain.

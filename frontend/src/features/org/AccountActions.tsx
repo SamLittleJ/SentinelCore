@@ -1,3 +1,4 @@
+import { Copy } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -5,6 +6,7 @@ import { SegmentedControl } from '@/components/SegmentedControl'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { User } from '@/features/auth/api'
+import { passwordResetLink } from '@/features/auth/invitation-link'
 import { ApiError } from '@/lib/api'
 import { useFormatters } from '@/lib/format'
 
@@ -19,10 +21,17 @@ import {
   lockUser,
   unlockUser,
 } from './api'
-import { useAccountChange, useRevokeUserSessions } from './hooks'
+import { useAccountChange, useCreatePasswordReset, useRevokeUserSessions } from './hooks'
 import { accountActions } from './permissions'
 
-type ActionName = 'revokeSessions' | 'lock' | 'unlock' | 'deactivate' | 'activate' | 'changeRole'
+type ActionName =
+  | 'revokeSessions'
+  | 'lock'
+  | 'unlock'
+  | 'deactivate'
+  | 'activate'
+  | 'changeRole'
+  | 'resetPassword'
 
 // The API's bounds for a containment reason, after trimming.
 const REASON_MIN = 3
@@ -39,6 +48,8 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
   const { actions, restriction } = accountActions(actor, account)
   const [open, setOpen] = useState<ActionName | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
+  // The new reset link, shown this once; kept in the page's state only.
+  const [resetLink, setResetLink] = useState<{ link: string; expiresAt: string } | null>(null)
 
   const revoke = useRevokeUserSessions(account.id)
   const lock = useAccountChange(account.id, (input: { hours: LockDuration; reason: string }) =>
@@ -51,7 +62,8 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
   const role = useAccountChange(account.id, (next: AssignableRole) =>
     changeUserRole(account.id, next),
   )
-  const pending = [revoke, lock, unlock, status, role].some((mutation) => mutation.isPending)
+  const reset = useCreatePasswordReset(account.id)
+  const pending = [revoke, lock, unlock, status, role, reset].some((mutation) => mutation.isPending)
 
   if (restriction) {
     return (
@@ -73,6 +85,7 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
     )
   }
   if (actions.changeRole) available.push({ name: 'changeRole', label: t('userDetail.changeRole') })
+  if (actions.resetPassword) available.push({ name: 'resetPassword', label: t('userDetail.resetPassword') })
 
   const settle = (text: string) => {
     setOpen(null)
@@ -88,6 +101,7 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
     })
   const start = (name: ActionName) => {
     setNotice(null)
+    setResetLink(null)
     setOpen(name)
   }
   const cancel = () => setOpen(null)
@@ -174,6 +188,23 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
         }
       />
     ),
+    resetPassword: () => (
+      <ReasonForm
+        title={t('userDetail.resetPassword')}
+        help={t('userDetail.resetPasswordHelp')}
+        pending={pending}
+        onCancel={cancel}
+        onConfirm={({ reason }) =>
+          reset.mutate(reason, {
+            onSuccess: (created) => {
+              setOpen(null)
+              setResetLink({ link: passwordResetLink(created.token), expiresAt: created.expires_at })
+            },
+            onError: fail,
+          })
+        }
+      />
+    ),
     changeRole: () => (
       <RoleForm
         current={account.role}
@@ -192,7 +223,14 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
 
   return (
     <div className="flex flex-col gap-3">
-      {open === null ? (
+      {resetLink !== null ? (
+        <ResetLinkPanel
+          email={account.email}
+          link={resetLink.link}
+          expiresAt={resetLink.expiresAt}
+          onDone={() => setResetLink(null)}
+        />
+      ) : open === null ? (
         <div className="flex flex-wrap gap-2">
           {available.map((action) => (
             <Button
@@ -212,6 +250,70 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
 
       {notice && <ActionNotice notice={notice} />}
     </div>
+  )
+}
+
+/** A new password reset link, shown this once, to hand over on a channel
+ * the operator trusts. */
+function ResetLinkPanel({
+  email,
+  link,
+  expiresAt,
+  onDone,
+}: {
+  email: string
+  link: string
+  expiresAt: string
+  onDone: () => void
+}) {
+  const { t } = useTranslation()
+  const format = useFormatters()
+  const titleId = useId()
+  const [copy, setCopy] = useState<'copied' | 'failed' | null>(null)
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopy('copied')
+    } catch {
+      setCopy('failed')
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby={titleId}
+      className="flex flex-col gap-4 rounded-lg border border-sev-ok/40 bg-sev-ok-bg/40 px-4 py-4"
+    >
+      <div className="flex flex-col gap-1">
+        <h3 id={titleId} className="font-medium">
+          {t('userDetail.resetLinkCreated', { email })}
+        </h3>
+        <p className="max-w-prose text-sm text-muted-foreground">
+          {t('userDetail.resetLinkHelp', { time: format.dateTime(expiresAt) })}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium">{t('userDetail.resetLinkLabel')}</span>
+        <code className="rounded-md border bg-background px-3 py-2 font-mono text-xs break-all select-all">
+          {link}
+        </code>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={() => void copyLink()}>
+          <Copy aria-hidden />
+          {t('invitations.copy')}
+        </Button>
+        <Button onClick={onDone}>{t('invitations.saved')}</Button>
+        <span role="status" className="text-sm text-muted-foreground">
+          {copy === 'copied'
+            ? t('invitations.copied')
+            : copy === 'failed'
+              ? t('invitations.copyFailed')
+              : ''}
+        </span>
+      </div>
+    </section>
   )
 }
 

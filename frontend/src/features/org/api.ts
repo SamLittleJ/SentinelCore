@@ -32,6 +32,9 @@ export const AUDIT_EVENT_TYPES = [
   'organization_reactivated',
   'organizations_viewed',
   'login_address_limited',
+  'password_changed',
+  'password_reset_created',
+  'password_reset',
 ] as const
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number]
 
@@ -298,6 +301,20 @@ export function lockUser(userId: number, durationHours: LockDuration, reason: st
 
 export function unlockUser(userId: number): Promise<User> {
   return apiRequest<User>(`/admin/users/${userId}/unlock`, { method: 'POST' })
+}
+
+/** A new password reset link's token, which exists only in this answer. */
+export interface CreatedPasswordReset {
+  prefix: string
+  expires_at: string
+  token: string
+}
+
+export function createPasswordReset(userId: number, reason: string): Promise<CreatedPasswordReset> {
+  return apiRequest<CreatedPasswordReset>(`/admin/users/${userId}/password-reset`, {
+    method: 'POST',
+    body: { reason },
+  })
 }
 
 /** A key another system sends events with. Only its prefix is ever shown

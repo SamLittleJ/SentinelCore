@@ -30,6 +30,7 @@ from app.models.api_key_usage import ApiKeyUsage
 from app.models.audit_log import AuditLog
 from app.models.invitation import Invitation
 from app.models.organization import Organization
+from app.models.password_reset import PasswordReset
 from app.models.security_event import SecurityEvent, SecurityEventType, SecuritySeverity
 from app.models.user import User
 from app.models.user_session import UserSession
@@ -64,6 +65,7 @@ TABLES: dict[type, Callable] = {
     ApiKey: lambda: select(ApiKey.organization_id),
     Invitation: lambda: select(Invitation.organization_id),
     ApiKeyUsage: lambda: select(ApiKeyUsage.organization_id),
+    PasswordReset: lambda: select(PasswordReset.organization_id),
 }
 # How many rows each table has, whoever may see them.
 ROW_COUNT = "SELECT count(*) FROM {}"
@@ -91,6 +93,13 @@ def records(
     for org_id, email in ((platform.acme, "ada"), (platform.globex, "gus")):
         key = new_key(client, platform.owner, org_id)
         assert ingest(client, key, sign_in(f"{email}@example.com")).status_code == 202
+    for user in ("alice", "gina"):
+        response = client.post(
+            f"/admin/users/{platform.ids[user]}/password-reset",
+            json={"reason": "A reset link in each organization"},
+            headers=platform.owner,
+        )
+        assert response.status_code == 201, response.text
     assert all(rows_in(model) for model in TABLES)
     return platform
 

@@ -10,7 +10,7 @@ import {
 
 // Everything under this key belongs to the signed-in user's own account.
 const accountKey = ['account'] as const
-const sessionsKey = [...accountKey, 'sessions'] as const
+export const sessionsKey = [...accountKey, 'sessions'] as const
 const activityKey = [...accountKey, 'activity'] as const
 
 export function useMySessions() {

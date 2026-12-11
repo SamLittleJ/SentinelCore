@@ -38,6 +38,10 @@ class SecurityEventType(StrEnum):
     ORGANIZATION_SUSPENDED = "organization_suspended"
     ORGANIZATION_REACTIVATED = "organization_reactivated"
     LOGIN_ADDRESS_LIMITED = "login_address_limited"
+    # Event types, not passwords.
+    PASSWORD_CHANGED = "password_changed"  # nosec B105
+    PASSWORD_RESET_CREATED = "password_reset_created"  # nosec B105
+    PASSWORD_RESET = "password_reset"  # nosec B105
     # Alerts raised by the detection rules (services/detection_service.py).
     # An event type, not a password.
     PASSWORD_SPRAY_DETECTED = "password_spray_detected"  # nosec B105
