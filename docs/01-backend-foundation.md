@@ -5731,3 +5731,9 @@ On 2026-11-26 Images CI failed on `main` after #117, a change unrelated to the i
 ### 481. libcrypto3, libssl3, libxml2, busybox and cross-spawn
 
 Since 2026-11-30 Images CI has failed on `main` and on every Dependabot pull request. The published console image had six new high findings in libxml2 2.13.9-r3, and new builds stopped at `apk add`, because Alpine 3.24 had replaced libcrypto3 and libssl3 3.5.9-r1 with 3.5.10-r0 and libxml2 2.13.9-r3 with 2.13.9-r5. The pins now name those versions, and busybox, busybox-binsh and ssl_client are pinned to 1.37.0-r32 for a new high finding (CVE-2026-140044). `npm audit` also reported a critical advisory in cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m, Windows only, development dependency); `npm audit fix` moved it to 7.1.2 in the lockfile. `make scan-images` builds both images with no open finding, and `make verify` passes.
+
+## Stage: CVE fixes of 2026-12-11
+
+### 482. glibc and OpenSSL in the API image
+
+After #120 Images CI failed on `main` again, this time on the API image: Debian 13 published libc6 and libc-bin 2.41-12+deb13u6 (CVE-2026-84243 and CVE-2026-136270) and OpenSSL 3.5.10-1~deb13u1 (nine high findings in libssl3t64, openssl and openssl-provider-legacy), and the pinned base image still had the older builds. The image now installs those versions next to the zlib1g pin, so Dependabot's newer Python digest (#130) is no longer needed for the fix. `make scan-images` reports no open finding and `make verify` passes.
