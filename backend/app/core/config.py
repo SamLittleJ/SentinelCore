@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     api_key_usage_retention_days: int = Field(default=30, ge=1)
     # How long an invitation link works before it must be issued again.
     invitation_expire_hours: int = Field(default=72, ge=1, le=30 * 24)
+    # How long a password reset link works; short, since it opens an account.
+    password_reset_expire_hours: int = Field(default=24, ge=1, le=7 * 24)
     # Expired or revoked sessions are kept this long for investigations.
     session_retention_days: int = Field(default=30, ge=1)
     # How often the API deletes old sessions; 0 disables the periodic task.

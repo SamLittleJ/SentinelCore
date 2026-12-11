@@ -37,6 +37,8 @@ function loginErrorMessage(error: unknown, t: TFunction): string {
  * never goes through the address. */
 export interface LoginState {
   registeredEmail?: string
+  // Set after a reset link was used: the account exists, its password is new.
+  passwordReset?: boolean
 }
 
 export function LoginPage() {
@@ -47,7 +49,8 @@ export function LoginPage() {
   const next = safeNextPath(params.get('next'))
   const currentUser = useCurrentUser()
   const logIn = useLogIn()
-  const registeredEmail = (location.state as LoginState | null)?.registeredEmail
+  const state = location.state as LoginState | null
+  const registeredEmail = state?.registeredEmail
   const [email, setEmail] = useState(registeredEmail ?? '')
   const [password, setPassword] = useState('')
 
@@ -82,7 +85,9 @@ export function LoginPage() {
         ) : (
           registeredEmail && (
             <Alert role="status">
-              <AlertDescription>{t('login.registered')}</AlertDescription>
+              <AlertDescription>
+                {state?.passwordReset ? t('login.passwordReset') : t('login.registered')}
+              </AlertDescription>
             </Alert>
           )
         )}

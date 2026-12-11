@@ -167,7 +167,7 @@ def role_name(actor: User) -> str:
     return actor.role.value.replace("_", " ").capitalize()
 
 
-def _commit_user_change(
+def commit_user_change(
     db: Session,
     user: User,
     actor: User,
@@ -238,7 +238,7 @@ def update_user_role(
 
     user.role = new_role
 
-    return _commit_user_change(
+    return commit_user_change(
         db=db,
         user=user,
         actor=actor,
@@ -267,7 +267,7 @@ def update_user_status(
         # Committed together with the status change and its events.
         stage_revoke_all_sessions(db, user.id)
 
-    return _commit_user_change(
+    return commit_user_change(
         db=db,
         user=user,
         actor=actor,
@@ -301,7 +301,7 @@ def revoke_all_user_sessions(
         f"for user_id={user.id}. Reason: {reason}"
     )
 
-    _commit_user_change(
+    commit_user_change(
         db=db,
         user=user,
         actor=actor,
@@ -340,7 +340,7 @@ def lock_account(
         f"Reason: {reason}"
     )
 
-    return _commit_user_change(
+    return commit_user_change(
         db=db,
         user=user,
         actor=actor,
@@ -365,7 +365,7 @@ def unlock_account(
     user.locked_until = None
     message = f"{role_name(actor)} unlocked user_id={user.id}"
 
-    return _commit_user_change(
+    return commit_user_change(
         db=db,
         user=user,
         actor=actor,

@@ -65,6 +65,10 @@ class AuditEventType(StrEnum):
     ORGANIZATION_REACTIVATED = "organization_reactivated"
     ORGANIZATIONS_VIEWED = "organizations_viewed"
     LOGIN_ADDRESS_LIMITED = "login_address_limited"
+    # Event types, not passwords.
+    PASSWORD_CHANGED = "password_changed"  # nosec B105
+    PASSWORD_RESET_CREATED = "password_reset_created"  # nosec B105
+    PASSWORD_RESET = "password_reset"  # nosec B105
 
 
 class AuditLog(Base):

@@ -32,6 +32,9 @@ export const SECURITY_EVENT_TYPES = [
   'organization_suspended',
   'organization_reactivated',
   'login_address_limited',
+  'password_changed',
+  'password_reset_created',
+  'password_reset',
   // Alerts raised by the backend's detection rules.
   'password_spray_detected',
   'dormant_account_login',
@@ -57,6 +60,7 @@ export const ACCOUNT_ACTION_TYPES = [
   'account_locked',
   'account_unlocked',
   'privileged_role_granted',
+  'password_reset_created',
 ] as const satisfies readonly SecurityEventType[]
 export type AccountActionType = (typeof ACCOUNT_ACTION_TYPES)[number]
 
@@ -133,5 +137,17 @@ export function fetchMyActivity(
   const query = params.toString()
   return apiRequest<Page<ActivityEvent>>(`/users/me/activity${query ? `?${query}` : ''}`, {
     signal,
+  })
+}
+
+/** Changes the signed-in account's password. The answer counts the other
+ * sessions it closed. A wrong current password counts as a failed sign-in. */
+export function changeMyPassword(input: {
+  current_password: string
+  new_password: string
+}): Promise<{ revoked_sessions: number }> {
+  return apiRequest<{ revoked_sessions: number }>('/users/me/password', {
+    method: 'POST',
+    body: input,
   })
 }

@@ -11,6 +11,7 @@ from app.models import (  # noqa: F401
     audit_log,
     invitation,
     organization,
+    password_reset,
     security_event,
     sign_in_address_limit,
     user,

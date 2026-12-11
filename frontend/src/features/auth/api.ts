@@ -83,6 +83,32 @@ export function acceptInvitation(acceptance: InvitationAcceptance): Promise<User
   return apiRequest<User>('/auth/invitations/accept', { method: 'POST', body: acceptance })
 }
 
+/** The account a password reset link is for, shown before the new password
+ * is chosen. */
+export interface PasswordResetPreview {
+  email: string
+  expires_at: string
+}
+
+// As for invitations: the token travels in the body, and every invalid one
+// gets the same 404.
+export function previewPasswordReset(
+  token: string,
+  signal?: AbortSignal,
+): Promise<PasswordResetPreview> {
+  return apiRequest<PasswordResetPreview>('/auth/password-resets/preview', {
+    method: 'POST',
+    body: { token },
+    signal,
+  })
+}
+
+/** Sets the new password. It does not sign in, and every session of the
+ * account is closed. */
+export function acceptPasswordReset(input: { token: string; password: string }): Promise<void> {
+  return apiRequest<void>('/auth/password-resets/accept', { method: 'POST', body: input })
+}
+
 // The API's bounds for a new account. It still decides.
 export const USERNAME_MIN = 3
 export const USERNAME_MAX = 50

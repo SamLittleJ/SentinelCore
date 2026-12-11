@@ -7,6 +7,7 @@ from app.api.deps import get_client_ip, get_db, read_scope, require_role
 from app.models.audit_log import AuditEventType
 from app.models.user import User, UserRole
 from app.schemas.pagination import Page
+from app.schemas.password import PasswordResetCreate, PasswordResetCreated
 from app.schemas.security_event import AccountActivityFilters, SecurityEventRead
 from app.schemas.user import (
     AccountLockRequest,
@@ -18,6 +19,7 @@ from app.schemas.user import (
     UserStatusUpdate,
 )
 from app.services.audit_service import audit_read, create_audit_log
+from app.services.password_service import create_password_reset
 from app.services.security_event_service import list_user_activity
 from app.services.tenancy import scope_of
 from app.services.user_service import (
@@ -322,4 +324,44 @@ def unlock_user(
         user=target_user,
         actor=current_user,
         ip_address=client_ip,
+    )
+
+
+@router.post(
+    "/{user_id}/password-reset",
+    response_model=PasswordResetCreated,
+    status_code=status.HTTP_201_CREATED,
+)
+def make_password_reset(
+    user_id: int,
+    reset_in: PasswordResetCreate,
+    db: Annotated[Session, Depends(get_db)],
+    client_ip: Annotated[str | None, Depends(get_client_ip)],
+    current_user: Annotated[
+        User,
+        Depends(require_role(UserRole.ADMIN, UserRole.OWNER)),
+    ],
+) -> PasswordResetCreated:
+    """A link for someone who forgot their password, to hand over yourself.
+    The response holds its token, which is not shown again; a new link
+    revokes the account's open one."""
+    target_user = _get_user_or_404(db, user_id, current_user)
+
+    _ensure_can_manage_account(
+        current_user,
+        target_user,
+        self_detail="Change your own password from your account",
+        owner_detail="The owner resets their password from the command line",
+        admin_detail="Only an owner can reset the password of an admin",
+    )
+
+    reset, token = create_password_reset(
+        db,
+        target_user,
+        current_user,
+        reset_in.reason,
+        ip_address=client_ip,
+    )
+    return PasswordResetCreated(
+        prefix=reset.prefix, expires_at=reset.expires_at, token=token
     )
