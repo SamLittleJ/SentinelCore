@@ -59,6 +59,7 @@ class UserRead(BaseModel):
     # None for the platform owner.
     organization_id: int | None
     is_active: bool
+    mfa_enabled: bool
     # Set while an operator's lock is in force or after it expired; compare
     # with the current time to know whether the account is locked now.
     locked_until: datetime | None

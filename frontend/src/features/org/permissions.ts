@@ -12,6 +12,7 @@ export interface AccountActions {
   changeStatus: boolean
   changeRole: boolean
   resetPassword: boolean
+  resetMfa: boolean
 }
 
 // Why an account offers no actions at all.
@@ -36,6 +37,7 @@ export function accountActions(
     changeStatus: false,
     changeRole: false,
     resetPassword: false,
+    resetMfa: false,
   }
   // Nobody acts on their own account or on an owner.
   if (actor.id === target.id) return { actions: none, restriction: 'self' }
@@ -55,6 +57,8 @@ export function accountActions(
       changeRole: actor.role === 'owner',
       // The same hierarchy: only the owner resets an admin's password.
       resetPassword: manages && !(actor.role === 'admin' && target.role === 'admin'),
+      resetMfa:
+        target.mfa_enabled && manages && !(actor.role === 'admin' && target.role === 'admin'),
     },
   }
 }

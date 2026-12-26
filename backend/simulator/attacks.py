@@ -53,6 +53,10 @@ NEIGHBOUR_PEOPLE = 10
 CROSS_SPRAY_OURS = 3
 CROSS_SPRAY_THEIRS = 4
 CROSS_SPRAY_GUESSES = ("admin", "it", "hr", "support", "finance", "sales", "office")
+# More than the rule's three wrong codes, fewer than the lockout's five.
+CODE_GUESSES = 4
+# Accounts with a second factor: half have their codes guessed, half reset.
+MFA_PEOPLE = 2 * ATTACKS_PER_TECHNIQUE
 # A VPN that people of both organizations sign in through.
 SHARED_VPN_ADDRESS = "127.0.0.20"
 
@@ -61,13 +65,17 @@ SHARED_VPN_ADDRESS = "127.0.0.20"
 class Step:
     """`ingest` reports a sign-in; `wrong_password` signs in for real with a
     wrong password, from `address` if given, else from the simulator's own;
-    `grant_admin` makes an account an admin, as the owner."""
+    `grant_admin` makes an account an admin and `reset_mfa` removes its
+    second factor, as the owner; `wrong_code` signs in with the right
+    password and a guessed code."""
 
-    kind: Literal["ingest", "wrong_password", "grant_admin"]
+    kind: Literal["ingest", "wrong_password", "grant_admin", "wrong_code", "reset_mfa"]
     sign_in: SignIn | None = None
     email: str | None = None
     user_id: int | None = None
     address: str | None = None
+    # The account's own, stolen; for `wrong_code`.
+    password: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -227,6 +235,40 @@ def plan_attacks(
 
     if neighbour is not None:
         attacks += plan_cross_organization_sprays(rng, organization, neighbour)
+    return attacks
+
+
+def plan_mfa_attacks(people: list[Person], user_ids: dict[str, int]) -> list[Attack]:
+    """Attacks on the second factor of `people`, MFA_PEOPLE accounts that
+    have one: guessed codes, by someone who already has the password, and
+    resets, by a taken-over owner account."""
+    guessed, reset = people[:ATTACKS_PER_TECHNIQUE], people[ATTACKS_PER_TECHNIQUE:]
+    attacks = [
+        Attack(
+            name=f"code-guessing-{n}",
+            technique="T1110.001",
+            alert_type="mfa_code_failures_detected",
+            description="Guessed second factor codes for one account, after its "
+            "stolen password",
+            steps=[Step("wrong_code", email=person.email, password=person.password)]
+            * CODE_GUESSES,
+            emails=frozenset({person.email}),
+        )
+        for n, person in enumerate(guessed, start=1)
+    ]
+    for n, person in enumerate(reset, start=1):
+        user_id = user_ids[person.email]
+        attacks.append(
+            Attack(
+                name=f"mfa-reset-{n}",
+                technique="T1556.006",
+                alert_type="mfa_reset_detected",
+                description="A taken-over owner account removes the second factor "
+                "of an account",
+                steps=[Step("reset_mfa", user_id=user_id)],
+                target_user_ids=frozenset({user_id}),
+            )
+        )
     return attacks
 
 

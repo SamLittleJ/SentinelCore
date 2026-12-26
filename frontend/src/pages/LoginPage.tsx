@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { isAccountLockedError } from '@/features/auth/api'
-import { useCurrentUser, useLogIn } from '@/features/auth/hooks'
+import { useAnswerMfa, useCurrentUser, useLogIn } from '@/features/auth/hooks'
+import type { MfaChallenge } from '@/features/auth/mfa'
+import { AuthenticatorSetup, MfaCodeField, RecoveryCodes } from '@/features/auth/MfaParts'
 import { safeNextPath } from '@/features/auth/redirect'
 import { ApiError } from '@/lib/api'
 
@@ -53,6 +55,27 @@ export function LoginPage() {
   const registeredEmail = state?.registeredEmail
   const [email, setEmail] = useState(registeredEmail ?? '')
   const [password, setPassword] = useState('')
+  const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
+  const [expired, setExpired] = useState(false)
+
+  const enter = () => void navigate(next, { replace: true })
+
+  // Before the check below: the session is open by the time the recovery
+  // codes show, and they must stay until the person has saved them.
+  if (challenge !== null) {
+    return (
+      <SecondStep
+        challenge={challenge}
+        onSignedIn={enter}
+        onRestart={(because) => {
+          setChallenge(null)
+          setPassword('')
+          setExpired(because === 'expired')
+          logIn.reset()
+        }}
+      />
+    )
+  }
 
   if (currentUser.isSuccess) {
     return <Navigate to={next} replace />
@@ -60,20 +83,28 @@ export function LoginPage() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setExpired(false)
     logIn.mutate(
       { email, password },
-      { onSuccess: () => void navigate(next, { replace: true }) },
+      {
+        onSuccess: (answer) => {
+          if (answer === undefined) enter()
+          else setChallenge(answer)
+        },
+      },
     )
   }
 
   const reason = params.get('reason')
   const error = logIn.isError
     ? loginErrorMessage(logIn.error, t)
-    : reason === 'inactive'
-      ? t('login.errors.inactive')
-      : reason === 'locked'
-        ? t('login.errors.accountLocked')
-        : null
+    : expired
+      ? t('mfa.errors.expired')
+      : reason === 'inactive'
+        ? t('login.errors.inactive')
+        : reason === 'locked'
+          ? t('login.errors.accountLocked')
+          : null
 
   return (
     <PublicShell title={t('login.title')} subtitle={t('login.subtitle')}>
@@ -120,6 +151,82 @@ export function LoginPage() {
 
         <Button type="submit" disabled={logIn.isPending} className="mt-2">
           {logIn.isPending ? t('login.submitting') : t('login.submit')}
+        </Button>
+      </form>
+    </PublicShell>
+  )
+}
+
+function secondStepErrorMessage(error: unknown, t: TFunction): string {
+  if (error instanceof ApiError && (error.status === 401 || error.status === 422)) {
+    return t('mfa.errors.wrongCode')
+  }
+  return loginErrorMessage(error, t)
+}
+
+/** The code after the password; the first time for a role that needs it,
+ * the authenticator app is set up here too. */
+function SecondStep({
+  challenge,
+  onSignedIn,
+  onRestart,
+}: {
+  challenge: MfaChallenge
+  onSignedIn: () => void
+  onRestart: (because: 'expired' | 'back') => void
+}) {
+  const { t } = useTranslation()
+  const [code, setCode] = useState('')
+  const answer = useAnswerMfa()
+  const recoveryCodes = answer.data?.recovery_codes
+
+  if (recoveryCodes) {
+    return (
+      <PublicShell title={t('mfa.recoveryTitle')} subtitle={t('mfa.recoverySubtitle')}>
+        <RecoveryCodes codes={recoveryCodes} onDone={onSignedIn} />
+      </PublicShell>
+    )
+  }
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    answer.mutate(
+      { challenge_token: challenge.challenge_token, code },
+      {
+        onSuccess: ({ recovery_codes }) => {
+          if (recovery_codes === null) onSignedIn()
+        },
+        onError: (error) => {
+          setCode('')
+          if (error instanceof ApiError && error.status === 404) onRestart('expired')
+        },
+      },
+    )
+  }
+
+  return (
+    <PublicShell
+      title={challenge.setup ? t('mfa.setUpTitle') : t('mfa.title')}
+      subtitle={challenge.setup ? t('mfa.setUpSubtitle') : t('mfa.signInSubtitle')}
+    >
+      <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
+        {answer.isError && (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{secondStepErrorMessage(answer.error, t)}</AlertDescription>
+          </Alert>
+        )}
+        {challenge.setup && <AuthenticatorSetup setup={challenge.setup} />}
+        <MfaCodeField
+          value={code}
+          onChange={setCode}
+          withRecovery={challenge.setup === null}
+          autoFocus
+        />
+        <Button type="submit" disabled={code.trim() === '' || answer.isPending} className="mt-2">
+          {answer.isPending ? t('login.submitting') : t('login.submit')}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => onRestart('back')}>
+          {t('mfa.back')}
         </Button>
       </form>
     </PublicShell>

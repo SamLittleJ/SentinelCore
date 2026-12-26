@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ActivityTable } from '@/features/account/ActivityTable'
+import { MfaSection } from '@/features/account/MfaSection'
 import { PasswordSection } from '@/features/account/PasswordSection'
 import { ALERT_SEVERITIES } from '@/features/account/api'
 import { useMyActivitySummary, useMySessions } from '@/features/account/hooks'
@@ -65,6 +66,8 @@ export function MyOverviewPage() {
       </section>
 
       <PasswordSection />
+
+      <MfaSection />
     </div>
   )
 }

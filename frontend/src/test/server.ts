@@ -24,6 +24,7 @@ export function makeUser(role: Role = 'user', overrides: Partial<CurrentUser> = 
     organization_id: role === 'owner' ? null : 1,
     organization: role === 'owner' ? null : { id: 1, name: 'Acme', slug: 'acme' },
     is_active: true,
+    mfa_enabled: false,
     locked_until: null,
     created_at: '2026-03-14T09:30:00Z',
     updated_at: '2026-10-01T12:00:00Z',
@@ -174,6 +175,9 @@ export function page<T>(items: T[], nextCursor: number | null = null): Page<T> {
 // Every page can render: tests override these with the data they need.
 export const server = setupServer(
   http.get('/api/users/me/sessions', () => HttpResponse.json([makeSession()])),
+  http.get('/api/users/me/mfa', () =>
+    HttpResponse.json({ enabled: false, required: false, recovery_codes_left: 0 }),
+  ),
   http.get('/api/users/me/activity', () => HttpResponse.json(page([]))),
   http.get('/api/security/events', () => HttpResponse.json(page([]))),
   http.get('/api/security/summary', () => HttpResponse.json(makeSummary())),

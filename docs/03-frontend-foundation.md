@@ -962,3 +962,22 @@ Phase E4 traces the API's requests (backend journal §448–452). A trace starts
 
 - `npm test`: 271 passed; new files `PasswordSection.test.tsx` and `ResetPasswordPage.test.tsx`.
 - End to end on a temporary database, headless Firefox over WebDriver BiDi, light and dark at 1440 px and dark at 390 px: password change, reset link, reset page, sign-in notice, used link refused, sign-in with the new password; 25 of 25 checks, no horizontal overflow, no CSP violation.
+
+## Stage 28: Two-step sign-in
+
+### 113. The second step
+
+- `LoginPage` shows `SecondStep` when the password's answer is a challenge. A role that needs a second factor and has none sees the QR code and the secret as text (`features/auth/MfaParts.tsx`), then its ten recovery codes, which stay on the page until the person says they are saved, although the session is already open.
+- A wrong code empties the field and keeps the step; an expired or used-up challenge goes back to the password with a message. The field takes a recovery code too and offers the phone's one-time code (`autocomplete="one-time-code"`).
+- The QR code is black on white in both themes, since many cameras do not read an inverted one. New dependency: `qrcode`, used only for the matrix.
+
+### 114. Managing it
+
+- `MfaSection` on `/me`: turn on, new recovery codes, turn off (not offered to a role that needs it), how many recovery codes are left, and a suggestion to replace them under three.
+- The account page shows whether the second factor is on and offers "Reset two-step sign-in" (`permissions.resetMfa`, the hierarchy of the password reset). The eight new event types have labels in both views and languages.
+- Secrets, tokens and recovery codes live in component state only, never in the query cache.
+
+### 115. Local validation
+
+- `npm test`: 282 passed; new files `LoginPage.mfa.test.tsx` and `MfaSection.test.tsx`.
+- End to end on `make demo`, headless Firefox: no session before the code, a wrong code refused, the owner resets an admin, the admin sets the app up again from the QR code (decoded from the screenshot, same secret), a recovery code accepted once and refused the second time, new recovery codes. Each screen in light and dark at 1280 px and 390 px, no horizontal overflow.

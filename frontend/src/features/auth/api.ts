@@ -1,5 +1,7 @@
 import { ApiError, apiRequest } from '@/lib/api'
 
+import type { MfaChallenge } from './mfa'
+
 export const ROLES = ['user', 'admin', 'security_analyst', 'owner'] as const
 export type Role = (typeof ROLES)[number]
 
@@ -11,6 +13,7 @@ export interface User {
   // Null for the platform owner, who belongs to no organization.
   organization_id: number | null
   is_active: boolean
+  mfa_enabled: boolean
   // Set while an operator's lock is in force or after it expired.
   locked_until: string | null
   created_at: string
@@ -41,9 +44,10 @@ export function fetchCurrentUser(signal?: AbortSignal): Promise<CurrentUser> {
   return apiRequest<CurrentUser>('/users/me', { signal })
 }
 
-// Browser login: the backend answers 204 and sets the httpOnly session cookie.
-export function logIn(email: string, password: string): Promise<void> {
-  return apiRequest<void>('/auth/session', {
+// Browser login: the backend answers 204 and sets the httpOnly session cookie,
+// or 200 with a challenge when the account's second factor comes next.
+export function logIn(email: string, password: string): Promise<MfaChallenge | undefined> {
+  return apiRequest<MfaChallenge | undefined>('/auth/session', {
     method: 'POST',
     body: { email, password },
   })

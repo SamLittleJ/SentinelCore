@@ -48,6 +48,7 @@ from tests.conftest import (
     TestingSessionLocal,
     owner_engine,
     rewriting_history,
+    test_engine,
 )
 
 BROKEN = SecurityEventType.AUDIT_CHAIN_BROKEN
@@ -683,6 +684,8 @@ def test_the_migration_seals_the_history_already_recorded(db_session: Session) -
         with owner_engine.begin() as connection:
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
+        # Pooled connections hold prepared statements over the old enum types.
+        test_engine.dispose()
 
     assert [record.message for record in chain(db_session, acme)] == [
         "First of Acme",

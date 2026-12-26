@@ -111,6 +111,10 @@ function AccountHeader({ account }: { account: User }) {
   const fields = [
     { label: t('userDetail.id'), value: account.id },
     { label: t('userDetail.role'), value: t(`roles.${account.role}`) },
+    {
+      label: t('userDetail.mfa'),
+      value: account.mfa_enabled ? t('userDetail.mfaOn') : t('userDetail.mfaOff'),
+    },
     { label: t('userDetail.memberSince'), value: format.date(account.created_at) },
     { label: t('userDetail.updated'), value: format.dateTime(account.updated_at) },
   ]

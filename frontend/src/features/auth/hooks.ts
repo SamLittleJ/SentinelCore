@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api'
 
 import { fetchCurrentUser, logIn, logOut } from './api'
+import { answerMfaChallenge } from './mfa'
 
 export const currentUserQueryKey = ['auth', 'currentUser'] as const
 
@@ -26,9 +27,21 @@ export function useLogIn() {
   return useMutation({
     mutationFn: ({ email, password }: { email: string; password: string }) =>
       logIn(email, password),
+    // The challenge is of no use once the page is gone.
+    gcTime: 0,
     // A session that expired leaves its account's data cached; none of it may
     // show to whoever signs in next. The guard then loads the new account.
     onSuccess: () => queryClient.removeQueries(),
+  })
+}
+
+/** The second step of a sign-in. The page drops nothing here: `useLogIn`
+ * already did, and nobody was signed in since. */
+export function useAnswerMfa() {
+  return useMutation({
+    mutationFn: answerMfaChallenge,
+    // Recovery codes stay out of the cache.
+    gcTime: 0,
   })
 }
 

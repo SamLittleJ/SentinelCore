@@ -34,7 +34,7 @@ python -m uvicorn app.main:app --reload
 
 The API and the migrations sign in to PostgreSQL as different roles. The migrations run as the owner of the tables (`MIGRATIONS_DATABASE_URL`) and create the API's role, `sentinelcore_app`; `grant-api-login` lets it sign in with the password in `DATABASE_URL`. The API never signs in as the owner: row-level security binds only roles that are neither superusers nor owners of the tables, and `/health/ready` answers `503` on such a role.
 
-`.env.example` holds placeholders: set `SECRET_KEY` and `AUDIT_CHAIN_KEY` to two different random values of at least 32 bytes before the migrations, which seal the existing audit history with the second (see [Audit history](#audit-history)).
+`.env.example` holds placeholders: set `SECRET_KEY`, `AUDIT_CHAIN_KEY` and `MFA_ENCRYPTION_KEY` to three different random values of at least 32 bytes before the migrations, which seal the existing audit history with the second (see [Audit history](#audit-history)). The third encrypts the authenticator apps' secrets (see [Second factor](#second-factor)).
 
 `create-owner` creates the organization's first account, the owner, and asks for its password without echoing it (or reads `SENTINELCORE_OWNER_PASSWORD`). It refuses once an owner exists; with `--if-missing` it then exits with 0 and creates nothing, as `make up` runs it. There is no public sign-up: every other account joins through an invitation.
 
@@ -109,6 +109,8 @@ Every recorded security event goes through the detection rules in `app/services/
 | `unfamiliar_sign_in` (warn) | T1078 | a sign-in from a network (/24, /64) and a device the account has not used in its recent sign-ins |
 | `privileged_role_granted` (warn) | T1098 | an account given the `admin` or `security_analyst` role, by a role change or an invitation |
 | `api_key_volume_spike` (warn) | T1499 | an API key sending, within one clock hour, three times its usual busiest hour and at least 100 events (see Event ingestion) |
+| `mfa_code_failures_detected` (incident) | T1110.001 | three wrong second factor codes for one account within 15 minutes; whoever types them already has the password |
+| `mfa_reset_detected` (warn) | T1556.006 | an account's second factor removed by an operator or from the command line |
 
 Every rule but one counts within one organization, so one tenant's events never raise or silence another's alerts. The spray across organizations is the platform's: it leaves ingested logs out, whose private addresses mean different machines in different organizations, and uses the spray's threshold and window. The brute-force incident, `brute_force_detected`, is T1110.001. The thresholds are configurable in `.env`:
 
@@ -118,6 +120,8 @@ DETECTION_SPRAY_WINDOW_MINUTES=15
 DETECTION_DORMANT_DAYS=90
 DETECTION_UNFAMILIAR_LOOKBACK_DAYS=90
 DETECTION_UNFAMILIAR_MIN_SIGN_INS=3
+DETECTION_MFA_MIN_FAILURES=3
+DETECTION_MFA_WINDOW_MINUTES=15
 DETECTION_VOLUME_FACTOR=3
 DETECTION_VOLUME_MIN_EVENTS=100
 DETECTION_VOLUME_LOOKBACK_DAYS=14
@@ -163,7 +167,7 @@ The server writes the message (namespace, pod, container, and the file for a sen
 # a running backend on a fresh database, and its owner (python -m app.cli create-owner);
 # start it with LOGIN_ADDRESS_BURST=1000, as below
 export SENTINELCORE_OWNER_PASSWORD=...   # or leave it unset to be asked
-python -m simulator --owner-email owner@example.com [--seed 42] [--base-url http://localhost:8000]
+python -m simulator --owner-email owner@example.com --enroll-owner [--seed 42] [--base-url http://localhost:8000]
 ```
 
 What it does:
@@ -171,7 +175,7 @@ What it does:
 1. Creates an API key with the `simulator` source, and invites 36 synthetic people, accepting each invitation on their behalf. When it can send from other addresses (below), it also creates a second organization of ten people, for the sprays across organizations.
 2. Reports 30 days of their routine through ingestion, oldest first: office sign-ins behind one address on workdays, with an occasional typo, evenings and weekends from home, a browser update, and benign cases that a rule could take for an attack (a trip with a known laptop, a new phone, a new laptop on a trip, a return from a long leave, a password change day at the office, and four people of both organizations mistyping their password behind one VPN address).
 3. Plays five of each evasive variant, built to pass under one rule: a spray slower than its window, a spray spread over many addresses, a stolen password used with the victim's own user agent, and an account left unused for 85 days, under the 90-day threshold. Any alert that names them counts as catching them; they are reported apart, with the reason each one passes.
-4. Plays five attacks per rule, one step at a time: password sprays (T1110.003), sign-ins to dormant accounts and from an attacker's network and computer (T1078) through ingestion; brute force (T1110.001) through the real sign-in, since the lockout counts only this application's own sign-ins; sprays across both organizations and emails no account has (T1110.003), through the real sign-in too, each from a loopback address of its own (`127.0.0.11` to `127.0.0.15`), fewer than ten emails in each place; admin roles granted by the owner (T1098) through the real API.
+4. Plays five attacks per rule, one step at a time: password sprays (T1110.003), sign-ins to dormant accounts and from an attacker's network and computer (T1078) through ingestion; brute force (T1110.001) through the real sign-in, since the lockout counts only this application's own sign-ins; sprays across both organizations and emails no account has (T1110.003), through the real sign-in too, each from a loopback address of its own (`127.0.0.11` to `127.0.0.15`), fewer than ten emails in each place; admin roles granted by the owner (T1098) through the real API; guessed second factor codes (T1110.001) and second factors reset by the owner (T1556.006), on accounts made for them.
 5. After each step, reads the new alerts. An attack is detected when an alert it would raise appears; every other alert is a false positive, put down to the benign case it names.
 6. Revokes its key.
 
@@ -249,6 +253,28 @@ Every response carries a Content Security Policy and the usual security headers 
 A reset token reads `scr_<prefix>_<secret>` and is built like an invitation: only a hash is stored, it works once, for `PASSWORD_RESET_EXPIRE_HOURS` (24 by default, 1-168), and a new link for the same account revokes the open one. It stops working when its author may no longer act on the account, when the account is deactivated or its organization suspended. Every unusable token gets the same `404`. The console builds the link as `/reset-password#<token>`, so the token stays out of access logs.
 
 On the server, `python -m app.cli reset-password --email <email>` sets any account's password, the owner's included, and signs it out everywhere. It asks for the password without echoing it, or reads `SENTINELCORE_NEW_PASSWORD`, and applies the same password policy.
+
+## Second factor
+
+The owner, admins and analysts must have a code from an authenticator app (TOTP, RFC 6238) to sign in; for other users it is optional. A sign-in then has two steps:
+
+1. `POST /auth/login` (Bearer) or `POST /auth/session` (cookie) with the right password answers `200` with `status` (`mfa_required`, or `mfa_enrollment_required` with a `setup` for an account that has none yet), `challenge_token` and `expires_in`. There is no session yet.
+2. `POST /auth/mfa` with `challenge_token` and `code` (from the app, or a recovery code) opens the session: the cookie, or `token`. After a first set-up it also returns `recovery_codes`, shown once. `401` for a wrong code, `404` for a challenge that is used, expired (`MFA_CHALLENGE_MINUTES`, 5) or out of attempts (`MFA_CHALLENGE_MAX_FAILURES`, 5), `429` as for a wrong password.
+
+`POST /auth/token`, the OAuth2 form Swagger UI uses, has no second step: it answers `403` for these accounts.
+
+| Endpoint | Who | What it does |
+|----------|-----|--------------|
+| `GET /users/me/mfa` | any signed-in account | `enabled`, `required` and `recovery_codes_left` |
+| `POST /users/me/mfa/enroll` | any signed-in account without one | With `current_password`, returns a challenge and its `setup` |
+| `POST /users/me/mfa/confirm` | the same | With the first `code`, turns it on and returns ten `recovery_codes` |
+| `POST /users/me/mfa/recovery-codes` | any account with one | With `current_password` and `code`, replaces the recovery codes |
+| `POST /users/me/mfa/disable` | users only | With `current_password` and `code`, turns it off |
+| `POST /admin/users/{id}/mfa-reset` | admin, owner | Removes a lost second factor and signs the account out; requires `reason`; `409` if there is none. Only the owner acts on an admin |
+
+On the server, `python -m app.cli reset-mfa --email <email>` does the same for any account, the owner's included.
+
+A code works once, up to one step (30 seconds) early or late, so the server's clock must be right. The secrets are encrypted with `MFA_ENCRYPTION_KEY`; it cannot be rotated, and without it no code can be checked, so every account's second factor must then be reset.
 
 ## Sessions
 

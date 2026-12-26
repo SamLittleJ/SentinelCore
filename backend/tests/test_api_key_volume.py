@@ -397,6 +397,7 @@ def test_the_periodic_cleanup_deletes_old_hours(
 
 URL, SECRET_KEY = "postgresql://unused", "x" * 32
 AUDIT_CHAIN_KEY = SecretStr("y" * 32)
+MFA_KEY = SecretStr("z" * 32)
 
 
 def test_the_rule_must_be_able_to_judge_and_keep_its_days() -> None:
@@ -404,6 +405,7 @@ def test_the_rule_must_be_able_to_judge_and_keep_its_days() -> None:
         database_url=URL,
         secret_key=SECRET_KEY,
         audit_chain_key=AUDIT_CHAIN_KEY,
+        mfa_encryption_key=MFA_KEY,
         detection_volume_min_days=14,
         detection_volume_lookback_days=14,
         api_key_usage_retention_days=14,

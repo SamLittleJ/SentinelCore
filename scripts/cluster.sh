@@ -217,12 +217,29 @@ secret() {
   kubectl label secret "$1" --namespace "$NAMESPACE" app.kubernetes.io/part-of=sentinelcore >/dev/null
 }
 
+# A cluster from before the second factor lacks its key, and the API does not
+# start without it. Nothing is encrypted with it yet, so it can be added.
+add_mfa_key() {
+  # Read first, on its own line: a failed read must stop here, never replace
+  # a key that accounts already depend on.
+  local keys
+  # shellcheck disable=SC2016 # a Go template, not the shell's variables
+  keys="$(kubectl get secret sentinelcore-api --namespace "$NAMESPACE" \
+    -o go-template='{{range $key, $_ := .data}}{{$key}} {{end}}')"
+  [[ " $keys" == *" MFA_ENCRYPTION_KEY "* ]] && return
+  say "Adding MFA_ENCRYPTION_KEY to the API's secret"
+  # Through stdin, so the key is in no command line.
+  printf '{"stringData":{"MFA_ENCRYPTION_KEY":"%s"}}' "$(random)" |
+    kubectl patch secret sentinelcore-api --namespace "$NAMESPACE" --patch-file /dev/stdin >/dev/null
+}
+
 create_secrets() {
   local names=(sentinelcore-postgresql sentinelcore-api sentinelcore-migrations) present=0 name
   for name in "${names[@]}"; do
     kubectl get secret "$name" --namespace "$NAMESPACE" >/dev/null 2>&1 && present=$((present + 1))
   done
   if ((present == ${#names[@]})); then
+    add_mfa_key
     return
   fi
   # The audit history is sealed with AUDIT_CHAIN_KEY and the database holds
@@ -240,8 +257,8 @@ create_secrets() {
   printf 'password=%s\n' "$owner_password" | secret sentinelcore-postgresql
   printf 'MIGRATIONS_DATABASE_URL=postgresql+psycopg://sentinelcore:%s@%s\n' \
     "$owner_password" "$database" | secret sentinelcore-migrations
-  printf 'SECRET_KEY=%s\nAUDIT_CHAIN_KEY=%s\nMETRICS_TOKEN=%s\nDATABASE_URL=postgresql+psycopg://sentinelcore_app:%s@%s\n' \
-    "$(random)" "$(random)" "$(random)" "$app_password" "$database" | secret sentinelcore-api
+  printf 'SECRET_KEY=%s\nAUDIT_CHAIN_KEY=%s\nMFA_ENCRYPTION_KEY=%s\nMETRICS_TOKEN=%s\nDATABASE_URL=postgresql+psycopg://sentinelcore_app:%s@%s\n' \
+    "$(random)" "$(random)" "$(random)" "$(random)" "$app_password" "$database" | secret sentinelcore-api
 }
 
 image_id() { docker image inspect --format '{{.Id}}' "$1:$REVISION"; }
@@ -342,6 +359,7 @@ EOF
   if grep -q '^Created the owner' "$owner_log"; then
     (umask 077 && printf '%s\n' "$password" >"$STATE/owner.txt")
     say "Created the owner $OWNER_EMAIL; the password is in ${STATE#"$ROOT/"}/owner.txt"
+    say "The first sign-in sets up its authenticator app; keep the recovery codes"
   else
     say "An owner already exists; ${STATE#"$ROOT/"}/owner.txt is unchanged"
   fi

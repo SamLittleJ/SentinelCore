@@ -354,6 +354,8 @@ def test_owner_changes_user_role_and_records_events(
         f"Owner changed role for user_id={target_id} "
         f"from {initial_role.value} to {new_role.value}"
     )
+    if initial_role == UserRole.USER:
+        expected_message += "; signed out 0 session(s)"
 
     audit_logs = list(
         db_session.scalars(

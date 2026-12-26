@@ -28,10 +28,7 @@ from app.models.password_reset import PasswordReset
 from app.models.security_event import SecurityEventType, SecuritySeverity
 from app.models.user import User, UserRole
 from app.services.audit_service import create_audit_log
-from app.services.login_protection_service import (
-    count_recent_failed_logins,
-    lock_login,
-)
+from app.services.login_protection_service import lock_if_too_many_failures
 from app.services.organization_service import is_suspended
 from app.services.security_event_service import create_security_event
 from app.services.session_service import stage_revoke_all_sessions
@@ -51,6 +48,42 @@ class WrongCurrentPassword(Exception):
         self.lockout_seconds = lockout_seconds
 
 
+def check_current_password(
+    db: Session,
+    user: User,
+    password: str,
+    action: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> None:
+    """Raise WrongCurrentPassword unless `password` is `user`'s, asked again
+    for `action`. A wrong one is recorded as a failed sign-in for the email,
+    and locks it out if it was the last failure allowed."""
+    if verify_password(password, user.hashed_password):
+        return
+    message = f"Wrong current password while {action}: {user.email}"
+    create_audit_log(
+        db=db,
+        event_type=AuditEventType.LOGIN_FAILED,
+        user=user,
+        ip_address=ip_address,
+        message=message,
+    )
+    create_security_event(
+        db=db,
+        event_type=SecurityEventType.LOGIN_FAILED,
+        severity=SecuritySeverity.WARN,
+        user=user,
+        email=user.email,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        message=message,
+    )
+    raise WrongCurrentPassword(
+        lock_if_too_many_failures(db, user.email, user, ip_address)
+    )
+
+
 def change_password(
     db: Session,
     user: User,
@@ -62,37 +95,11 @@ def change_password(
 ) -> int:
     """Set `user`'s password to `new_password` if `current_password` is right,
     sign out every session but `keep_session_id`, and return how many were
-    signed out. The caller refuses a locked-out email first.
-
-    A wrong current password is recorded as a failed sign-in for the email
-    and raises WrongCurrentPassword, after locking the email out if it was
-    the last failure allowed."""
-    if not verify_password(current_password, user.hashed_password):
-        message = f"Wrong current password while changing the password: {user.email}"
-        create_audit_log(
-            db=db,
-            event_type=AuditEventType.LOGIN_FAILED,
-            user=user,
-            ip_address=ip_address,
-            message=message,
-        )
-        create_security_event(
-            db=db,
-            event_type=SecurityEventType.LOGIN_FAILED,
-            severity=SecuritySeverity.WARN,
-            user=user,
-            email=user.email,
-            ip_address=ip_address,
-            user_agent=user_agent,
-            message=message,
-        )
-        lockout_seconds = 0
-        if (
-            count_recent_failed_logins(db, user.email)
-            >= settings.login_max_failed_attempts
-        ):
-            lockout_seconds = lock_login(db, user.email, user, ip_address)
-        raise WrongCurrentPassword(lockout_seconds)
+    signed out. The caller refuses a locked-out email first; a wrong current
+    password raises WrongCurrentPassword."""
+    check_current_password(
+        db, user, current_password, "changing the password", ip_address, user_agent
+    )
 
     user.hashed_password = hash_password(new_password)
     revoked = stage_revoke_all_sessions(db, user.id, keep_session_id=keep_session_id)
@@ -224,8 +231,8 @@ def use_password_reset(
     ip_address: str | None = None,
 ) -> None:
     """Set the password `reset` was made for, use the link up and sign the
-    account out everywhere. MFA, once there is one, stays as it was: a reset
-    password does not skip the second factor.
+    account out everywhere. The second factor stays as it was: a reset
+    password does not skip it.
 
     `reset` comes from `find_open_password_reset(..., for_update=True)` in
     the same transaction."""

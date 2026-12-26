@@ -35,6 +35,12 @@ export const SECURITY_EVENT_TYPES = [
   'password_changed',
   'password_reset_created',
   'password_reset',
+  'mfa_enabled',
+  'mfa_disabled',
+  'mfa_reset',
+  'mfa_code_failed',
+  'recovery_code_used',
+  'recovery_codes_regenerated',
   // Alerts raised by the backend's detection rules.
   'password_spray_detected',
   'dormant_account_login',
@@ -43,6 +49,8 @@ export const SECURITY_EVENT_TYPES = [
   'api_key_volume_spike',
   'cross_organization_spray_detected',
   'audit_chain_broken',
+  'mfa_code_failures_detected',
+  'mfa_reset_detected',
   // Falco's alerts from the platform's cluster.
   'container_shell_detected',
   'sensitive_file_read',
@@ -61,6 +69,8 @@ export const ACCOUNT_ACTION_TYPES = [
   'account_unlocked',
   'privileged_role_granted',
   'password_reset_created',
+  'mfa_reset',
+  'mfa_reset_detected',
 ] as const satisfies readonly SecurityEventType[]
 export type AccountActionType = (typeof ACCOUNT_ACTION_TYPES)[number]
 

@@ -21,7 +21,12 @@ import {
   lockUser,
   unlockUser,
 } from './api'
-import { useAccountChange, useCreatePasswordReset, useRevokeUserSessions } from './hooks'
+import {
+  useAccountChange,
+  useCreatePasswordReset,
+  useResetMfa,
+  useRevokeUserSessions,
+} from './hooks'
 import { accountActions } from './permissions'
 
 type ActionName =
@@ -32,6 +37,7 @@ type ActionName =
   | 'activate'
   | 'changeRole'
   | 'resetPassword'
+  | 'resetMfa'
 
 // The API's bounds for a containment reason, after trimming.
 const REASON_MIN = 3
@@ -63,7 +69,10 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
     changeUserRole(account.id, next),
   )
   const reset = useCreatePasswordReset(account.id)
-  const pending = [revoke, lock, unlock, status, role, reset].some((mutation) => mutation.isPending)
+  const mfa = useResetMfa(account.id)
+  const pending = [revoke, lock, unlock, status, role, reset, mfa].some(
+    (mutation) => mutation.isPending,
+  )
 
   if (restriction) {
     return (
@@ -86,6 +95,7 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
   }
   if (actions.changeRole) available.push({ name: 'changeRole', label: t('userDetail.changeRole') })
   if (actions.resetPassword) available.push({ name: 'resetPassword', label: t('userDetail.resetPassword') })
+  if (actions.resetMfa) available.push({ name: 'resetMfa', label: t('userDetail.resetMfa') })
 
   const settle = (text: string) => {
     setOpen(null)
@@ -200,6 +210,20 @@ export function AccountActions({ actor, account }: { actor: User; account: User 
               setOpen(null)
               setResetLink({ link: passwordResetLink(created.token), expiresAt: created.expires_at })
             },
+            onError: fail,
+          })
+        }
+      />
+    ),
+    resetMfa: () => (
+      <ReasonForm
+        title={t('userDetail.resetMfa')}
+        help={t('userDetail.resetMfaHelp')}
+        pending={pending}
+        onCancel={cancel}
+        onConfirm={({ reason }) =>
+          mfa.mutate(reason, {
+            onSuccess: () => settle(t('userDetail.mfaResetDone')),
             onError: fail,
           })
         }

@@ -85,7 +85,7 @@ migrations() {
   docker exec "$POSTGRES" psql -q -U sentinelcore -d postgres -c "CREATE DATABASE $db" || return 1
   local key
   key="$("$PY/python" -c 'import secrets; print(secrets.token_urlsafe(48))')"
-  (cd "$BACKEND" && export MIGRATIONS_DATABASE_URL="$url" DATABASE_URL="$url" AUDIT_CHAIN_KEY="$key" \
+  (cd "$BACKEND" && export MIGRATIONS_DATABASE_URL="$url" DATABASE_URL="$url" AUDIT_CHAIN_KEY="$key" MFA_ENCRYPTION_KEY="mfa-$key" \
     && "$PY/alembic" upgrade head && "$PY/alembic" check \
     && "$PY/alembic" downgrade -1 && "$PY/alembic" upgrade head)
   local result=$?

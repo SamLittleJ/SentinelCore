@@ -23,13 +23,15 @@ LABEL org.opencontainers.image.title="sentinelcore-backend" \
 # CVE-2026-19499, CVE-2026-5435 (deb13u5), CVE-2026-84243 and CVE-2026-136270,
 # and libssl3t64, openssl and openssl-provider-legacy 3.5.10-1~deb13u1 fix
 # CVE-2026-84786, -88823, -95691, -95692, -107493, -107494, -107496, -121482
-# and -124709, which the base image does not have yet (`make scan-images`).
+# and -124709, and login.defs and passwd 1:4.17.5-0+deb13u1 fix
+# CVE-2026-150246, which the base image does not have yet (`make scan-images`).
 # Remove each once the base image's digest includes it.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
        libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 \
        libssl3t64=3.5.10-1~deb13u1 openssl=3.5.10-1~deb13u1 \
        openssl-provider-legacy=3.5.10-1~deb13u1 \
+       login.defs=1:4.17.5-0+deb13u1 passwd=1:4.17.5-0+deb13u1 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin sentinelcore
 COPY --from=build /opt/venv /opt/venv

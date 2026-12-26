@@ -6,12 +6,21 @@ accepted invitation uses, with the same events, in a database session of
 their own that sees every organization.
 """
 
+import time
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import totp
+from app.models.mfa import MfaPurpose
 from app.models.organization import Organization
 from app.models.user import User, UserRole
 from app.schemas.user import UserCreate
+from app.services.mfa_service import (
+    answer_challenge,
+    find_challenge,
+    open_challenge,
+)
 from app.services.user_service import commit_account_created, stage_user
 from tests.conftest import system_session
 
@@ -52,6 +61,27 @@ def create_account(
         user = stage_user(db, user_in, role, in_organization)
         commit_account_created(db, user, f"Account created for a test: {user.email}")
         return user.id
+
+
+def turn_on_mfa(user_id: int) -> bytes:
+    """Give the account a second factor, as if its app was set up a while
+    ago, and return the app's secret."""
+    with system_session() as db:
+        user = db.get(User, user_id)
+        assert user is not None
+        issued = open_challenge(db, user, MfaPurpose.ENROLLMENT)
+        assert issued.secret is not None
+        found = find_challenge(db, issued.token, frozenset({MfaPurpose.ENROLLMENT}))
+        assert found is not None
+        answer_challenge(db, *found, current_code(issued.secret))
+        user.mfa_last_step = None  # The code just used may be used again.
+        db.commit()
+    return issued.secret
+
+
+def current_code(secret: bytes, steps: int = 0) -> str:
+    """The code the app shows now, or `steps` thirty-second steps later."""
+    return totp.code_for(secret, totp.step_at(time.time()) + steps)
 
 
 def set_role(user: User, role: UserRole) -> None:

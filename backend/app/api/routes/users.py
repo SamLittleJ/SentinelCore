@@ -11,11 +11,24 @@ from app.api.deps import (
     get_db,
     get_user_agent,
 )
-from app.api.routes.auth import too_many_login_attempts
+from app.api.routes.auth import (
+    CHALLENGE_NOT_VALID,
+    challenge_read,
+    too_many_login_attempts,
+)
 from app.models.audit_log import AuditEventType
+from app.models.mfa import MfaPurpose
 from app.models.organization import Organization
 from app.models.user import User
 from app.models.user_session import UserSession
+from app.schemas.mfa import (
+    MfaAnswer,
+    MfaChallengeRead,
+    MfaConfirmation,
+    MfaEnrollmentStart,
+    MfaStatus,
+    RecoveryCodes,
+)
 from app.schemas.organization import OrganizationBrief
 from app.schemas.pagination import Page
 from app.schemas.password import PasswordChange, PasswordChanged
@@ -28,7 +41,21 @@ from app.schemas.user import (
 )
 from app.services.audit_service import create_audit_log
 from app.services.login_protection_service import get_lockout_seconds_remaining
-from app.services.password_service import WrongCurrentPassword, change_password
+from app.services.mfa_service import (
+    WrongCode,
+    answer_challenge,
+    count_recovery_codes,
+    disable_mfa,
+    find_challenge,
+    must_have_mfa,
+    open_challenge,
+    regenerate_recovery_codes,
+)
+from app.services.password_service import (
+    WrongCurrentPassword,
+    change_password,
+    check_current_password,
+)
 from app.services.security_event_service import (
     list_user_activity,
 )
@@ -40,6 +67,24 @@ from app.services.session_service import (
 )
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+
+def _refuse_locked_out(db: Session, user: User) -> None:
+    """While the email is locked out, no password or code is checked."""
+    lockout_seconds = get_lockout_seconds_remaining(db, user.email)
+    if lockout_seconds:
+        raise too_many_login_attempts(lockout_seconds)
+
+
+def _refusal(exc: WrongCurrentPassword | WrongCode, detail: str) -> HTTPException:
+    if exc.lockout_seconds:
+        return too_many_login_attempts(exc.lockout_seconds)
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+
+WRONG_PASSWORD_DETAIL = "The current password is not correct"  # nosec B105
+# Which of the two was wrong is not said.
+WRONG_FACTORS_DETAIL = "The password or the code is not correct"
 
 
 @router.get("/me", response_model=CurrentUserRead)
@@ -144,9 +189,7 @@ def change_my_password(
     """Change your own password with the current one; every other session is
     signed out. A wrong current password counts toward the sign-in lockout,
     and while the email is locked out no attempt is checked at all."""
-    lockout_seconds = get_lockout_seconds_remaining(db, current_user.email)
-    if lockout_seconds:
-        raise too_many_login_attempts(lockout_seconds)
+    _refuse_locked_out(db, current_user)
     if password_in.new_password == password_in.current_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -163,13 +206,139 @@ def change_my_password(
             user_agent=user_agent,
         )
     except WrongCurrentPassword as exc:
-        if exc.lockout_seconds:
-            raise too_many_login_attempts(exc.lockout_seconds) from exc
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The current password is not correct",
-        ) from exc
+        raise _refusal(exc, WRONG_PASSWORD_DETAIL) from exc
     return PasswordChanged(revoked_sessions=revoked)
+
+
+@router.get("/me/mfa", response_model=MfaStatus)
+def read_my_mfa(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> MfaStatus:
+    return MfaStatus(
+        enabled=current_user.mfa_enabled,
+        required=must_have_mfa(current_user),
+        recovery_codes_left=count_recovery_codes(db, current_user),
+    )
+
+
+@router.post("/me/mfa/enroll", response_model=MfaChallengeRead)
+def start_my_mfa(
+    start: MfaEnrollmentStart,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    client_ip: Annotated[str | None, Depends(get_client_ip)],
+    user_agent: Annotated[str | None, Depends(get_user_agent)],
+) -> MfaChallengeRead:
+    """Start setting up an authenticator app. The password is asked again, so
+    whoever finds an open session cannot attach a phone of their own."""
+    _refuse_locked_out(db, current_user)
+    if current_user.mfa_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The second factor is already on",
+        )
+    try:
+        check_current_password(
+            db,
+            current_user,
+            start.current_password,
+            "setting up the second factor",
+            client_ip,
+            user_agent,
+        )
+    except WrongCurrentPassword as exc:
+        raise _refusal(exc, WRONG_PASSWORD_DETAIL) from exc
+    challenge = open_challenge(db, current_user, MfaPurpose.ENROLLMENT)
+    return challenge_read(challenge, current_user)
+
+
+@router.post("/me/mfa/confirm", response_model=RecoveryCodes)
+def confirm_my_mfa(
+    answer: MfaAnswer,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    client_ip: Annotated[str | None, Depends(get_client_ip)],
+    user_agent: Annotated[str | None, Depends(get_user_agent)],
+) -> RecoveryCodes:
+    """Turn the second factor on, with the app's first code. The recovery
+    codes in the response are not shown again."""
+    _refuse_locked_out(db, current_user)
+    found = find_challenge(
+        db, answer.challenge_token, frozenset({MfaPurpose.ENROLLMENT})
+    )
+    if found is None or found[1].id != current_user.id:
+        db.rollback()  # Releases the locks, if a row was found.
+        raise CHALLENGE_NOT_VALID
+    challenge, user = found
+    try:
+        codes = answer_challenge(
+            db, challenge, user, answer.code, client_ip, user_agent
+        )
+    except WrongCode as exc:
+        raise _refusal(exc, "The code is not correct") from exc
+    return RecoveryCodes(recovery_codes=codes or [])
+
+
+@router.post("/me/mfa/recovery-codes", response_model=RecoveryCodes)
+def replace_my_recovery_codes(
+    confirmation: MfaConfirmation,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    client_ip: Annotated[str | None, Depends(get_client_ip)],
+    user_agent: Annotated[str | None, Depends(get_user_agent)],
+) -> RecoveryCodes:
+    """New recovery codes; the earlier ones stop working."""
+    _refuse_locked_out(db, current_user)
+    _require_mfa_on(current_user)
+    try:
+        codes = regenerate_recovery_codes(
+            db,
+            current_user,
+            confirmation.current_password,
+            confirmation.code,
+            client_ip,
+            user_agent,
+        )
+    except (WrongCurrentPassword, WrongCode) as exc:
+        raise _refusal(exc, WRONG_FACTORS_DETAIL) from exc
+    return RecoveryCodes(recovery_codes=codes)
+
+
+@router.post("/me/mfa/disable", status_code=status.HTTP_204_NO_CONTENT)
+def turn_off_my_mfa(
+    confirmation: MfaConfirmation,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    client_ip: Annotated[str | None, Depends(get_client_ip)],
+    user_agent: Annotated[str | None, Depends(get_user_agent)],
+) -> None:
+    if must_have_mfa(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your role must keep a second factor",
+        )
+    _refuse_locked_out(db, current_user)
+    _require_mfa_on(current_user)
+    try:
+        disable_mfa(
+            db,
+            current_user,
+            confirmation.current_password,
+            confirmation.code,
+            client_ip,
+            user_agent,
+        )
+    except (WrongCurrentPassword, WrongCode) as exc:
+        raise _refusal(exc, WRONG_FACTORS_DETAIL) from exc
+
+
+def _require_mfa_on(user: User) -> None:
+    if not user.mfa_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The second factor is not on",
+        )
 
 
 @router.get("/me/activity", response_model=Page[MyActivityRead])

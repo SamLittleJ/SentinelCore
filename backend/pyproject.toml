@@ -17,6 +17,8 @@ dependencies = [
     "pydantic-settings>=2.13",
     "pwdlib[argon2]>=0.3",
     "PyJWT>=2.12",
+    # AES-GCM for the authenticator secrets (app/core/encryption.py).
+    "cryptography>=46",
     "prometheus-client>=0.26",
     "python-multipart>=0.0.32",
     # Traces of each request and its SQL, sent to the cluster's Collector
@@ -45,6 +47,7 @@ exclude = ["migrations*", "tests*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
+    "enforces_mfa: privileged roles must have a second factor, as in production",
     "breaks_audit_chain: the test breaks an audit chain on purpose, so the chains are not checked after it",
 ]
 

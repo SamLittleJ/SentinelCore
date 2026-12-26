@@ -8,6 +8,7 @@ Usage, from the backend directory:
     python -m app.cli compare-restore --restored-database sentinelcore_restore_check
     python -m app.cli create-owner --email owner@example.com --username owner
     python -m app.cli reset-password --email owner@example.com
+    python -m app.cli reset-mfa --email owner@example.com
 
 `grant-api-login` lets the API's database role sign in with the password in
 DATABASE_URL; it runs as the owner of the tables (MIGRATIONS_DATABASE_URL),
@@ -33,6 +34,9 @@ exits with 0, so a deployment can run it every time.
 everywhere; it is how the owner, whom nobody can make a reset link for,
 recovers a forgotten password. The password comes from
 SENTINELCORE_NEW_PASSWORD or a prompt, as for `create-owner`.
+
+`reset-mfa` removes an account's second factor and signs it out everywhere,
+for an owner who lost both the phone and the recovery codes.
 """
 
 import argparse
@@ -53,6 +57,7 @@ from app.core.logging import configure_logging
 from app.core.row_security import APP_ROLE, restrict_rows
 from app.schemas.user import NewPassword, UserCreate
 from app.services.audit_chain_service import verify_chains
+from app.services.mfa_service import reset_mfa
 from app.services.password_service import reset_password_from_cli
 from app.services.restore_check import compare_restore
 from app.services.session_cleanup import run_session_cleanup
@@ -129,6 +134,20 @@ def _reset_password(email: str) -> None:
         # Not its count: CodeQL takes the result of a "password" function for one.
         reset_password_from_cli(db, user, password)
     print(f"Reset the password of {shown} and signed out every session.")
+
+
+def _reset_mfa(email: str) -> None:
+    with SessionLocal() as db:
+        restrict_rows(db, SYSTEM)
+        user = get_user_by_email(db, email.lower())
+        if user is None:
+            raise SystemExit(f"No account has the email {email}.")
+        if not user.mfa_enabled:
+            raise SystemExit(f"{user.email} has no second factor.")
+        shown = f"{user.email} (user_id={user.id})"
+        # Not its count: CodeQL takes the result of an "mfa" function for a secret.
+        reset_mfa(db, user, None, "run on the server")
+    print(f"Removed the second factor of {shown} and signed out every session.")
 
 
 def _grant_api_login() -> None:
@@ -262,6 +281,12 @@ def main(argv: list[str] | None = None) -> None:
     )
     reset_password_parser.add_argument("--email", required=True)
 
+    reset_mfa_parser = commands.add_parser(
+        "reset-mfa",
+        help="Remove an account's second factor and sign it out everywhere.",
+    )
+    reset_mfa_parser.add_argument("--email", required=True)
+
     args = parser.parse_args(argv)
     configure_logging(settings.log_level, settings.log_format)
 
@@ -278,6 +303,8 @@ def main(argv: list[str] | None = None) -> None:
         _create_owner(args.email, args.username, args.if_missing)
     elif args.command == "reset-password":
         _reset_password(args.email)
+    elif args.command == "reset-mfa":
+        _reset_mfa(args.email)
 
 
 if __name__ == "__main__":

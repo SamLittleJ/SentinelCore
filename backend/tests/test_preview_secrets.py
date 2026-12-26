@@ -59,6 +59,7 @@ def test_creates_every_secret_when_none_exists() -> None:
     assert set(keys) == {
         "SECRET_KEY",
         "AUDIT_CHAIN_KEY",
+        "MFA_ENCRYPTION_KEY",
         "METRICS_TOKEN",
         "DATABASE_URL",
     }
@@ -77,9 +78,14 @@ def test_every_value_is_new_and_long() -> None:
 
     values = [
         decoded(api.secrets["sentinelcore-api"])[key]
-        for key in ("SECRET_KEY", "AUDIT_CHAIN_KEY", "METRICS_TOKEN")
+        for key in (
+            "SECRET_KEY",
+            "AUDIT_CHAIN_KEY",
+            "MFA_ENCRYPTION_KEY",
+            "METRICS_TOKEN",
+        )
     ]
-    assert len(set(values)) == 3
+    assert len(set(values)) == 4
     assert all(len(value) == 64 for value in values)
 
 

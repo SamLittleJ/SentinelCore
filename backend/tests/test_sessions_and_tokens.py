@@ -124,7 +124,7 @@ def _claims_variants(user_id: int, session_id: uuid.UUID) -> dict[str, str]:
             }
         ),
         "other algorithm": sign(claims, algorithm="HS512"),
-        "unsigned": jwt.encode(claims, key=None, algorithm="none"),
+        "unsigned": jwt.encode(claims, key="", algorithm="none"),
         "legacy email token": sign(
             {"sub": "testuser@example.com", "exp": now + timedelta(minutes=5)}
         ),
@@ -193,6 +193,7 @@ def test_short_secret_key_is_rejected(secret_key: str) -> None:
             database_url="postgresql://unused",
             secret_key=secret_key,
             audit_chain_key=SecretStr("y" * 32),
+            mfa_encryption_key=SecretStr("z" * 32),
         )
 
 

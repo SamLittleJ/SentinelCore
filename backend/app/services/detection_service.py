@@ -353,7 +353,76 @@ def detect_privileged_role_granted(db: Session, event: SecurityEvent) -> Alert |
     )
 
 
+def detect_mfa_code_failures(db: Session, event: SecurityEvent) -> Alert | None:
+    """T1110.001: wrong second factor codes for one account.
+
+    A code is only asked for after the right password, so whoever guesses
+    codes already has it. Counts after the latest such alert, compared by the
+    time of the failure that raised it, as the spray rule does.
+    """
+    if event.user_id is None:
+        return None
+    since = event.created_at - timedelta(minutes=settings.detection_mfa_window_minutes)
+    latest_alert = db.scalar(
+        select(func.max(SecurityEvent.occurred_at)).where(
+            SecurityEvent.event_type == SecurityEventType.MFA_CODE_FAILURES_DETECTED,
+            SecurityEvent.user_id == event.user_id,
+            SecurityEvent.occurred_at <= event.created_at,
+        )
+    )
+    if latest_alert is not None and latest_alert > since:
+        since = latest_alert
+
+    failures = db.scalar(
+        select(func.count(SecurityEvent.id)).where(
+            SecurityEvent.user_id == event.user_id,
+            SecurityEvent.event_type == SecurityEventType.MFA_CODE_FAILED,
+            SecurityEvent.created_at > since,
+            SecurityEvent.created_at <= event.created_at,
+        )
+    )
+    if failures is None or failures < settings.detection_mfa_min_failures:
+        return None
+
+    return Alert(
+        severity=SecuritySeverity.INCIDENT,
+        user_id=event.user_id,
+        email=event.email,
+        ip_address=event.ip_address,
+        user_agent=event.user_agent,
+        message=(
+            f"{failures} wrong second factor codes for {event.email} within "
+            f"{settings.detection_mfa_window_minutes} minutes; the password is "
+            "probably known to someone else"
+        ),
+    )
+
+
+def detect_mfa_reset(db: Session, event: SecurityEvent) -> Alert | None:
+    """T1556.006: an account's second factor removed by someone else. Rare,
+    and what an attacker with an operator's session would do to get into
+    another account."""
+    return Alert(
+        severity=SecuritySeverity.WARN,
+        user_id=event.user_id,
+        target_user_id=event.target_user_id,
+        email=event.email,
+        ip_address=event.ip_address,
+        message=f"The second factor of user_id={event.target_user_id} was reset",
+    )
+
+
 RULES: tuple[Rule, ...] = (
+    Rule(
+        alert_type=SecurityEventType.MFA_CODE_FAILURES_DETECTED,
+        triggers=frozenset({SecurityEventType.MFA_CODE_FAILED}),
+        evaluate=detect_mfa_code_failures,
+    ),
+    Rule(
+        alert_type=SecurityEventType.MFA_RESET_DETECTED,
+        triggers=frozenset({SecurityEventType.MFA_RESET}),
+        evaluate=detect_mfa_reset,
+    ),
     Rule(
         alert_type=SecurityEventType.PASSWORD_SPRAY_DETECTED,
         triggers=frozenset({SecurityEventType.LOGIN_FAILED}),

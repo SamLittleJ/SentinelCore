@@ -53,7 +53,8 @@ def get_lockout_seconds_remaining(db: Session, email: str) -> int:
 
 
 def count_recent_failed_logins(db: Session, email: str) -> int:
-    """Count failed logins for `email` inside the failure window.
+    """Count failed logins for `email` inside the failure window, wrong
+    second factor codes included.
 
     Failures before the latest successful login or the latest lockout are
     ignored, so a success resets the count and an expired lockout does not
@@ -71,7 +72,9 @@ def count_recent_failed_logins(db: Session, email: str) -> int:
 
     statement = select(func.count(SecurityEvent.id)).where(
         SecurityEvent.email == email,
-        SecurityEvent.event_type == SecurityEventType.LOGIN_FAILED,
+        SecurityEvent.event_type.in_(
+            (SecurityEventType.LOGIN_FAILED, SecurityEventType.MFA_CODE_FAILED)
+        ),
         SecurityEvent.source == BACKEND_SOURCE,
         SecurityEvent.created_at > since,
     )
@@ -134,3 +137,13 @@ def lock_login(
         SecurityEventType.BRUTE_FORCE_DETECTED, SecuritySeverity.INCIDENT
     )
     return settings.login_lockout_minutes * 60
+
+
+def lock_if_too_many_failures(
+    db: Session, email: str, user: User | None, ip_address: str | None
+) -> int:
+    """Lock `email` out if the failure just recorded was the last allowed.
+    Returns the lockout's duration in seconds, or 0."""
+    if count_recent_failed_logins(db, email) < settings.login_max_failed_attempts:
+        return 0
+    return lock_login(db, email, user, ip_address)

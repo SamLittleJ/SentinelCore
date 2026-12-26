@@ -531,12 +531,13 @@ def test_the_buckets_clock_never_runs_backwards(
 
 def test_the_burst_holds_at_least_the_largest_batch() -> None:
     url, secret_key = "postgresql://unused", "x" * 32
-    key = SecretStr("y" * 32)
+    key, mfa_key = SecretStr("y" * 32), SecretStr("z" * 32)
 
     Settings(
         database_url=url,
         secret_key=secret_key,
         audit_chain_key=key,
+        mfa_encryption_key=mfa_key,
         ingest_burst_events=MAX_EVENTS_PER_REQUEST,
     )
     with pytest.raises(ValidationError):
@@ -544,6 +545,7 @@ def test_the_burst_holds_at_least_the_largest_batch() -> None:
             database_url=url,
             secret_key=secret_key,
             audit_chain_key=key,
+            mfa_encryption_key=mfa_key,
             ingest_burst_events=MAX_EVENTS_PER_REQUEST - 1,
         )
     with pytest.raises(ValidationError):
@@ -551,6 +553,7 @@ def test_the_burst_holds_at_least_the_largest_batch() -> None:
             database_url=url,
             secret_key=secret_key,
             audit_chain_key=key,
+            mfa_encryption_key=mfa_key,
             ingest_events_per_minute=0,
         )
 

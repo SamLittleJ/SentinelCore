@@ -42,6 +42,12 @@ class SecurityEventType(StrEnum):
     PASSWORD_CHANGED = "password_changed"  # nosec B105
     PASSWORD_RESET_CREATED = "password_reset_created"  # nosec B105
     PASSWORD_RESET = "password_reset"  # nosec B105
+    MFA_ENABLED = "mfa_enabled"
+    MFA_DISABLED = "mfa_disabled"
+    MFA_RESET = "mfa_reset"
+    MFA_CODE_FAILED = "mfa_code_failed"
+    RECOVERY_CODE_USED = "recovery_code_used"
+    RECOVERY_CODES_REGENERATED = "recovery_codes_regenerated"
     # Alerts raised by the detection rules (services/detection_service.py).
     # An event type, not a password.
     PASSWORD_SPRAY_DETECTED = "password_spray_detected"  # nosec B105
@@ -51,6 +57,8 @@ class SecurityEventType(StrEnum):
     API_KEY_VOLUME_SPIKE = "api_key_volume_spike"
     CROSS_ORGANIZATION_SPRAY_DETECTED = "cross_organization_spray_detected"
     AUDIT_CHAIN_BROKEN = "audit_chain_broken"
+    MFA_CODE_FAILURES_DETECTED = "mfa_code_failures_detected"
+    MFA_RESET_DETECTED = "mfa_reset_detected"
     # Falco's alerts from the cluster (services/runtime_alert_service.py).
     CONTAINER_SHELL_DETECTED = "container_shell_detected"
     SENSITIVE_FILE_READ = "sensitive_file_read"
@@ -70,6 +78,9 @@ RESERVED_SOURCES = frozenset({BACKEND_SOURCE, DETECTION_SOURCE, FALCO_SOURCE})
 MITRE_TECHNIQUES: dict[SecurityEventType, str] = {
     # Brute Force: Password Guessing
     SecurityEventType.BRUTE_FORCE_DETECTED: "T1110.001",
+    # The same, on the codes of the second factor. Not T1111, which is stealing
+    # a code rather than guessing it.
+    SecurityEventType.MFA_CODE_FAILURES_DETECTED: "T1110.001",
     # Brute Force, of any kind: guessing one account or spraying many
     SecurityEventType.LOGIN_ADDRESS_LIMITED: "T1110",
     # Brute Force: Password Spraying
@@ -80,6 +91,8 @@ MITRE_TECHNIQUES: dict[SecurityEventType, str] = {
     SecurityEventType.UNFAMILIAR_SIGN_IN: "T1078",
     # Account Manipulation
     SecurityEventType.PRIVILEGED_ROLE_GRANTED: "T1098",
+    # Modify Authentication Process: Multi-Factor Authentication
+    SecurityEventType.MFA_RESET_DETECTED: "T1556.006",
     # Endpoint Denial of Service
     SecurityEventType.API_KEY_VOLUME_SPIKE: "T1499",
     # Indicator Removal: history changed or deleted to hide what happened

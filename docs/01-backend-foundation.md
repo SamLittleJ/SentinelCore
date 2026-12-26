@@ -5763,3 +5763,50 @@ After #120 Images CI failed on `main` again, this time on the API image: Debian 
 - `make verify`: 15 of 15 (pytest 849, vitest 271).
 - Migration up, `alembic check`, down and up on a temporary database.
 - Mutations, each caught by `tests/test_passwords.py`: wrong current passwords never locking the email; the other sessions kept after a change; a used link accepted again; the author's right not checked again at use.
+
+## Stage: second factor (TOTP)
+
+### 487. The codes and the secrets
+
+- `app/core/totp.py` computes the codes of RFC 6238 with the standard library (HMAC-SHA1, six digits, 30 seconds) and is tested on the RFC's own vectors. `matching_step` accepts one step early or late, refuses a step already used or older, and compares every code in constant time.
+- `app/core/encryption.py` encrypts each secret with AES-256-GCM under `MFA_ENCRYPTION_KEY`, a new required setting that must differ from `SECRET_KEY` and `AUDIT_CHAIN_KEY`. The account's id is authenticated with it, so a secret copied to another row does not decrypt. This is what the new dependency `cryptography` is for: the standard library has no authenticated encryption. The key cannot be rotated.
+- Migration `b3f1c08e7d25` adds `users.mfa_secret` and `users.mfa_last_step`, the tables `mfa_challenges` and `mfa_recovery_codes` (organization column, `organization_boundary` policy, grants for `sentinelcore_app`) and the event types. As with password resets, its downgrade refuses to run while sealed audit rows of the new types exist.
+
+### 488. Signing in in two steps
+
+- After the right password, `POST /auth/login` and `POST /auth/session` answer `200` with a challenge when the account has a second factor or its role must have one (`mfa_service.MFA_ROLES`: owner, admin, security analyst). The challenge token `smc_<prefix>_<secret>` is stored as a hash, lasts five minutes, allows five wrong codes and works once. No session exists and no `LOGIN_SUCCESS` is recorded yet.
+- `POST /auth/mfa` takes the token and a code, or a recovery code, and opens the session the first step asked for: a cookie for the browser, a token for an API client. A privileged account with no second factor gets the new secret with its challenge and sets it up in this step; the answer then holds its ten recovery codes.
+- `POST /auth/token`, the OAuth2 form Swagger uses, has no second step and answers `403` for these accounts.
+- A wrong code records `MFA_CODE_FAILED`, counts toward the email's lockout together with wrong passwords, and spends the address's limit. A right password alone does not reset that count. Every check locks the account's row, so two requests cannot use one code.
+- An account promoted from `user` to a privileged role is signed out, so its next sign-in sets the second factor up. Closing an account's sessions also drops its half-finished sign-ins.
+
+### 489. Managing it
+
+- `GET /users/me/mfa`, and `POST` on `enroll`, `confirm`, `recovery-codes` and `disable`: turning it on needs the password; new recovery codes and turning it off need the password and a code; a privileged role cannot turn it off.
+- `POST /admin/users/{id}/mfa-reset` removes a lost second factor, with a reason and the hierarchy of the other account actions, and signs the account out. `python -m app.cli reset-mfa --email` does it from the server, the owner's included.
+
+### 490. Two detection rules
+
+- `mfa_code_failures_detected` (incident, T1110.001): three wrong codes for one account in 15 minutes. T1111 was considered and left out: it is about intercepting codes, not guessing them.
+- `mfa_reset_detected` (warn, T1556.006): an account's second factor removed by someone else.
+- The simulator plays five attacks for each; `docs/evaluation/report.md` was generated again: 40 of 40 attacks detected, the same 3 false positives.
+
+### 491. The tools that sign in
+
+- The simulator, `make demo` and `make screenshots` compute their own codes. The demo writes each account's `otpauth://` address next to its password, and `make demo-code [ACCOUNT=acme-admin]` prints the current code. `python -m simulator` sets the owner's second factor up only with `--enroll-owner`; `make incident` asks for a code.
+- `make up`, `make gitops-up` and the previews generate `MFA_ENCRYPTION_KEY` as they do `AUDIT_CHAIN_KEY`; a cluster from before gets it added to its Secret. `make cluster-check` reads the sender's address from the sign-in limit's table, since its sign-in now stops at the second step.
+- In the tests no role must have a second factor unless a test is marked `enforces_mfa`: a code works once in 30 seconds, and most tests sign in as an operator to check something else.
+
+### 492. Image pins of 2026-12-18
+
+Images CI failed on `main` again: Alpine 3.24 replaced busybox 1.37.0-r32 with r35, so `apk add` stopped, and Debian published login.defs and passwd 1:4.17.5-0+deb13u1 for CVE-2026-150246. Both Dockerfiles pin the new versions. `npm audit fix` also moved semver 6.3.1 to 6.3.2 (GHSA-rfgr-cjwv-66j6, development only).
+
+### 493. What was found
+
+- The migration test in `test_audit_chain.py` recreates the enum types under pooled connections whose prepared statements still expect the old ones, so a later test could fail with "cached plan must not change result type", depending on the order. The test now drops the pool.
+
+### 494. Local validation
+
+- pytest 917, vitest 282; Ruff, Bandit, Pyright, the lockfile, the migration up, `alembic check`, down and up, `deploy-lint`, `make scan` and Gitleaks pass; `make scan-images`: 0 open.
+- Mutations, each caught by `tests/test_mfa.py`: a wider window; a replayed code; a session before the code; wrong codes not counted; a privileged role without a second factor; a recovery code used twice; turning it off without a code; no limit per challenge; a reset that keeps the sessions.
+- The cluster scripts' changes were linted, not run on a cluster.

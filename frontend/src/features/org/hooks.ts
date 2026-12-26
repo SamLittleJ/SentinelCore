@@ -24,6 +24,7 @@ import {
   renameOrganization,
   revokeApiKey,
   revokeInvitation,
+  resetMfa,
   revokeUserSessions,
   type SecurityEvent,
   suspendOrganization,
@@ -225,6 +226,17 @@ export function useRevokeUserSessions(userId: number) {
   const afterAction = useAfterAccountAction(userId)
   return useMutation({
     mutationFn: (reason: string) => revokeUserSessions(userId, reason),
+    onSettled: (_result, error) => afterAction(error !== null),
+  })
+}
+
+export function useResetMfa(userId: number) {
+  const queryClient = useQueryClient()
+  const afterAction = useAfterAccountAction(userId)
+  return useMutation({
+    mutationFn: (reason: string) => resetMfa(userId, reason),
+    // The account itself changed, and the answer does not hold it.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: userKey(userId) }),
     onSettled: (_result, error) => afterAction(error !== null),
   })
 }
