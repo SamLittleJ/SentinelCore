@@ -37,6 +37,13 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument(
+        "--enroll-owner",
+        action="store_true",
+        help="Set up the owner's second factor and forget it. Only for a "
+        "database thrown away after the run: nobody can sign in as that owner "
+        "again without `reset-mfa`.",
+    )
+    parser.add_argument(
         "--allow-remote",
         action="store_true",
         help="Allow a host other than localhost. The simulator attacks the "
@@ -76,6 +83,10 @@ def forwarded_senders(base_url: str) -> Callable[[str], httpx.Client]:
     return make
 
 
+def ask_owner_code() -> str:
+    return getpass.getpass("The owner's current second factor code: ")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     host = urlsplit(args.base_url).hostname
@@ -92,7 +103,12 @@ def main(argv: list[str] | None = None) -> int:
     with httpx.Client(base_url=args.base_url, timeout=30) as http:
         api = SentinelCore(http, from_address=loopback_senders(args.base_url))
         try:
-            api.log_in(args.owner_email, password)
+            api.log_in(
+                args.owner_email,
+                password,
+                enroll=args.enroll_owner,
+                ask_code=ask_owner_code,
+            )
             observations = simulate(api, args.seed)
         except (SimulatorError, httpx.HTTPError) as error:
             print(error, file=sys.stderr)

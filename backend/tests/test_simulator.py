@@ -26,6 +26,9 @@ from simulator.population import (
 from simulator.report import to_json, to_markdown
 from simulator.runner import AttackRun, Observations, StepResult, simulate
 
+# As the simulator meets it: operators must have a second factor.
+pytestmark = pytest.mark.enforces_mfa
+
 OWNER_EMAIL = "owner@example.com"
 OWNER_PASSWORD = "owner-password-1"
 NOW = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
@@ -46,7 +49,7 @@ def api(
         UserCreate(username="owner", email=OWNER_EMAIL, password=OWNER_PASSWORD),
     )
     api = SentinelCore(client, from_address=from_address)
-    api.log_in(OWNER_EMAIL, OWNER_PASSWORD)
+    api.log_in(OWNER_EMAIL, OWNER_PASSWORD, enroll=True)
     return api
 
 
@@ -64,8 +67,8 @@ def test_every_attack_is_detected_and_every_false_positive_is_explained(
 ) -> None:
     evaluation = evaluate(simulate(api, seed=7))
 
-    assert evaluation.attacks == 30
-    assert evaluation.detected == 30
+    assert evaluation.attacks == 40
+    assert evaluation.detected == 40
     expected_steps = {
         "password_spray_detected": settings.detection_spray_min_accounts,
         "cross_organization_spray_detected": settings.detection_spray_min_accounts,
@@ -73,6 +76,8 @@ def test_every_attack_is_detected_and_every_false_positive_is_explained(
         "dormant_account_login": 1,
         "unfamiliar_sign_in": 1,
         "privileged_role_granted": 1,
+        "mfa_code_failures_detected": settings.detection_mfa_min_failures,
+        "mfa_reset_detected": 1,
     }
     for detection in evaluation.detections:
         if detection.evasion is None:
@@ -366,7 +371,7 @@ def test_without_other_addresses_the_sprays_across_organizations_are_left_out(
 
     evaluation = evaluate(simulate(alone, seed=7))
 
-    assert evaluation.attacks == 25
+    assert evaluation.attacks == 35
     [rule] = [
         r
         for r in evaluation.rules

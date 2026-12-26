@@ -957,7 +957,8 @@ def main(argv: list[str] | None = None) -> int:
             Session(engine) as db,
         ):
             api = SentinelCore(http)
-            api.log_in(args.owner_email, password)
+            # The database is dropped after the run, and the app's secret with it.
+            api.log_in(args.owner_email, password, enroll=True)
             results = evaluate(api, db, args.data, args)
     except (SimulatorError, httpx.HTTPError) as error:
         print(error, file=sys.stderr)

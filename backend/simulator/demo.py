@@ -25,8 +25,9 @@ through the API of a SentinelCore running on it:
 Everything is synthetic and drawn from one seed. `make demo` runs this on the
 `sentinelcore_demo` database it has just created. The owner's password is
 read from SENTINELCORE_OWNER_PASSWORD, or asked for. With --accounts-dir, the
-admins' passwords are written there, one file each, readable by the user
-alone, to sign in as them during a presentation.
+owner's and the admins' passwords and authenticator secrets are written there,
+one file each, readable by the user alone, to sign in as them during a
+presentation.
 """
 
 import argparse
@@ -154,6 +155,8 @@ class Account:
     file: str
     email: str
     password: str = field(repr=False)
+    # For an authenticator app: what the QR code would hold.
+    otpauth_uri: str = field(repr=False)
 
 
 @dataclass
@@ -199,6 +202,15 @@ def join(api: SentinelCore, operator: Operator, organization_id: int) -> str:
     return password
 
 
+def enroll(api: SentinelCore, email: str, password: str) -> str:
+    """Signs in for the first time, setting up the second factor the role
+    must have; returns what an authenticator app needs to sign in again."""
+    otpauth_uri = api.log_in(email, password, enroll=True)
+    if otpauth_uri is None:
+        raise SimulatorError(f"{email} signed in without a second factor")
+    return otpauth_uri
+
+
 def seed_demo(
     owner: SentinelCore,
     admin: SentinelCore,
@@ -234,9 +246,9 @@ def seed_demo(
         for person in organization.people
     }
     admin_password = join(owner, ADMIN, acme)
-    admin.log_in(ADMIN.email, admin_password)
-    analyst.log_in(ANALYST.email, join(owner, ANALYST, acme))
-    accounts = [Account("acme-admin.txt", ADMIN.email, admin_password)]
+    admin_app = enroll(admin, ADMIN.email, admin_password)
+    enroll(analyst, ANALYST.email, join(owner, ANALYST, acme))
+    accounts = [Account("acme-admin.txt", ADMIN.email, admin_password, admin_app)]
 
     backfilled: list[Attack] = []
     live: list[Attack] = []
@@ -283,12 +295,11 @@ def seed_demo(
             owner.add_person(
                 person.handle, person.email, person.password, "user", quiet[tenant]
             )
+        password = join(owner, admin_of, quiet[tenant])
+        # Through a client of its own, so the owner stays signed in.
+        app = enroll(SentinelCore(owner.http), admin_of.email, password)
         accounts.append(
-            Account(
-                f"{tenant.slug}-admin.txt",
-                admin_of.email,
-                join(owner, admin_of, quiet[tenant]),
-            )
+            Account(f"{tenant.slug}-admin.txt", admin_of.email, password, app)
         )
         owner.ingest([sign_in.payload() for sign_in in quiet_organization.sign_ins])
         history += quiet_organization.sign_ins
@@ -408,6 +419,7 @@ def write_accounts(directory: Path, accounts: list[Account]) -> None:
                 "SentinelCore demo account (local only)\n"
                 f"email: {account.email}\n"
                 f"password: {account.password}\n"
+                f"authenticator: {account.otpauth_uri}\n"
             )
 
 
@@ -430,7 +442,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--accounts-dir",
         type=Path,
-        help="Where to write the admins' passwords, one file each, mode 600.",
+        help="Where to write the owner's and the admins' passwords and "
+        "authenticator secrets, one file each, mode 600.",
     )
     parser.add_argument(
         "--database-url",
@@ -469,7 +482,7 @@ def main(argv: list[str] | None = None) -> int:
         owner = SentinelCore(http, from_address=senders)
         admin, analyst = SentinelCore(http), SentinelCore(http)
         try:
-            owner.log_in(args.owner_email, password)
+            owner_app = enroll(owner, args.owner_email, password)
             seeded = seed_demo(owner, admin, analyst, args.seed)
         except (SimulatorError, httpx.HTTPError) as error:
             print(error, file=sys.stderr)
@@ -491,7 +504,8 @@ def main(argv: list[str] | None = None) -> int:
         engine.dispose()
 
     if args.accounts_dir is not None:
-        write_accounts(args.accounts_dir, seeded.accounts)
+        owner_account = Account("owner.txt", args.owner_email, password, owner_app)
+        write_accounts(args.accounts_dir, [owner_account, *seeded.accounts])
 
     organizations = ", ".join(
         f"{name} {count}" for name, count in seeded.organizations.items()

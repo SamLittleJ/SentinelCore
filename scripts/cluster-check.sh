@@ -83,17 +83,17 @@ check "metrics, API docs and Falco's endpoint are not served outside" hidden
 
 # The API records the address nginx saw: not the one the client wrote in
 # X-Forwarded-For, nor nginx's own in the pod network (FORWARDED_ALLOW_IPS).
-# The owner signs in successfully, with the password from stdin: a failure
-# would count towards the sign-in limit, and the spray rule, of the one
-# address all local traffic comes from.
+# The owner's password is right, from stdin: a failure would count towards the
+# sign-in limit, and the spray rule, of the one address all local traffic
+# comes from. The sign-in stops at the second factor, so it records no event;
+# the address is read from the limit's own table, which every attempt updates.
 sender_address() {
-  local before recorded
+  local recorded
   [[ -f "$STATE/owner.txt" ]] || return 1
-  before="$(sql "SELECT coalesce(max(id), 0) FROM security_events")"
   printf '{"email":"%s","password":"%s"}' "$OWNER_EMAIL" "$(cat "$STATE/owner.txt")" |
     curl -sf -o /dev/null -H 'X-Forwarded-For: 203.0.113.77' -H 'Content-Type: application/json' \
       --data-binary @- "$URL/api/auth/login" || return 1
-  recorded="$(sql "SELECT ip_address FROM security_events WHERE id > $before AND event_type = 'LOGIN_SUCCESS' ORDER BY id DESC LIMIT 1")"
+  recorded="$(sql "SELECT address FROM sign_in_address_limits WHERE refilled_at > now() - interval '10 seconds' ORDER BY refilled_at DESC LIMIT 1")"
   [[ -n "$recorded" && "$recorded" != 203.0.113.77 && "$recorded" != 10.244.* ]]
 }
 check "the API records the sender's address, not a spoofed one" sender_address

@@ -54,6 +54,7 @@ def wanted() -> dict[str, dict[str, str]]:
         "sentinelcore-api": {
             "SECRET_KEY": random(),
             "AUDIT_CHAIN_KEY": random(),
+            "MFA_ENCRYPTION_KEY": random(),
             "METRICS_TOKEN": random(),
             "DATABASE_URL": f"postgresql+psycopg://sentinelcore_app:{app}@{database}",
         },

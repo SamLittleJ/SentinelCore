@@ -98,6 +98,11 @@ function serveAccount(account: User, history: SecurityEvent[] = []): Served {
         { status: 201 },
       )
     }),
+    http.post(`${base}/mfa-reset`, async ({ request }) => {
+      await record('mfaReset', request)
+      current = { ...current, mfa_enabled: false }
+      return HttpResponse.json({ revoked_sessions: 1 })
+    }),
     http.patch(`${base}/role`, async ({ request }) => {
       await record('role', request)
       const { role } = (served.bodies.role.at(-1) ?? {}) as { role: Role }
@@ -229,6 +234,23 @@ describe('organization account page', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Am trimis link-ul' }))
     expect(screen.queryByText(/scr_a1b2c3d4_example/)).not.toBeInTheDocument()
+  })
+
+  it('resets a lost second factor, with a reason, and then no longer offers it', async () => {
+    const user = userEvent.setup()
+    const { served } = await openAccount(ACTORS.owner, { ...mihai, mfa_enabled: true })
+
+    await user.click(screen.getByRole('button', { name: 'Resetează autentificarea în doi pași' }))
+    const form = screen.getByRole('form', { name: 'Resetează autentificarea în doi pași' })
+    await user.type(within(form).getByLabelText('Motiv'), 'Lost phone, checked in person')
+    await user.click(within(form).getByRole('button', { name: 'Confirmă' }))
+
+    expect(await screen.findByText(/a fost resetată, iar sesiunile/)).toBeInTheDocument()
+    expect(served.bodies.mfaReset).toEqual([{ reason: 'Lost phone, checked in person' }])
+    expect(await screen.findByText('Inactivă')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Resetează autentificarea în doi pași' }),
+    ).not.toBeInTheDocument()
   })
 
   it('locks an account for the chosen time, with a reason', async () => {

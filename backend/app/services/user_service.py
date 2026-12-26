@@ -237,6 +237,11 @@ def update_user_role(
     )
 
     user.role = new_role
+    if previous_role == UserRole.USER:
+        # The new role must have a second factor, which only a sign-in asks
+        # for (services/mfa_service.py).
+        revoked = stage_revoke_all_sessions(db, user.id)
+        message += f"; signed out {revoked} session(s)"
 
     return commit_user_change(
         db=db,

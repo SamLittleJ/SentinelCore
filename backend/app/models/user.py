@@ -2,6 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -60,9 +61,18 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The authenticator app's secret, encrypted (core/encryption.py); empty
+    # while the account has no second factor.
+    mfa_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The 30-second step of the last code accepted; none up to it is again.
+    mfa_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+    @property
+    def mfa_enabled(self) -> bool:
+        return self.mfa_secret is not None

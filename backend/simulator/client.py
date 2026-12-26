@@ -9,6 +9,8 @@ from collections.abc import Callable
 
 import httpx
 
+from simulator.demo_code import current_code
+
 # The alerts the simulator expects: type, MITRE ATT&CK technique, rule name.
 ALERTS = (
     ("brute_force_detected", "T1110.001", "Brute force"),
@@ -21,12 +23,17 @@ ALERTS = (
     ("dormant_account_login", "T1078", "Dormant account"),
     ("unfamiliar_sign_in", "T1078", "Unfamiliar network and device"),
     ("privileged_role_granted", "T1098", "Privileged role granted"),
+    ("mfa_code_failures_detected", "T1110.001", "Second factor codes guessed"),
+    ("mfa_reset_detected", "T1556.006", "Second factor reset"),
 )
 ALERT_TYPES = tuple(alert_type for alert_type, _, _ in ALERTS)
 INGEST_BATCH = 500
 # The attacker's guess, wrong on purpose.
 WRONG_PASSWORD = "not-the-password-0"  # nosec B105
 ALERTS_PAGE = 200
+# The attacker's guess at a code; right by chance about three times in a
+# million, which would show as a failed run.
+WRONG_CODE = "000000"
 
 
 class SimulatorError(Exception):
@@ -78,13 +85,70 @@ class SentinelCore:
     def as_operator(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.operator_token}"}
 
-    def log_in(self, email: str, password: str) -> None:
+    def log_in(
+        self,
+        email: str,
+        password: str,
+        *,
+        enroll: bool = False,
+        ask_code: Callable[[], str] | None = None,
+    ) -> str | None:
+        """Sign in as the operator. An account that has its second factor
+        needs `ask_code`; one that must set it up does so only with `enroll`,
+        and what its authenticator app needs is then returned (otpauth://),
+        since nobody can sign in again without it."""
+        action = f"Signing in as {email}"
         response = self.http.post(
             "/auth/login", json={"email": email, "password": password}
         )
-        self.operator_token = check(response, f"Signing in as {email}").json()[
-            "access_token"
-        ]
+        body = check(response, action).json()
+        if "access_token" in body:
+            self.operator_token = body["access_token"]
+            return None
+
+        uri = None
+        if body["status"] == "mfa_enrollment_required":
+            if not enroll:
+                raise SimulatorError(
+                    f"{email} has no second factor yet: sign in to the console "
+                    "once to set it up"
+                )
+            uri = body["setup"]["otpauth_uri"]
+            code = current_code(uri)
+        elif ask_code is None:
+            raise SimulatorError(f"{email} needs a second factor code to sign in")
+        else:
+            code = ask_code()
+        response = self.http.post(
+            "/auth/mfa", json={"challenge_token": body["challenge_token"], "code": code}
+        )
+        self.operator_token = check(response, action).json()["token"]["access_token"]
+        return uri
+
+    def turn_on_mfa(self, email: str, password: str) -> None:
+        """Set up an authenticator app as the person `email`, in their own
+        account. Its secret is forgotten: nobody signs in as them again."""
+        action = f"Setting up the second factor of {email}"
+        response = self.http.post(
+            "/auth/login", json={"email": email, "password": password}
+        )
+        token = check(response, action).json()["access_token"]
+        as_person = {"Authorization": f"Bearer {token}"}
+        response = self.http.post(
+            "/users/me/mfa/enroll",
+            json={"current_password": password},
+            headers=as_person,
+        )
+        challenge = check(response, action).json()
+        response = self.http.post(
+            "/users/me/mfa/confirm",
+            json={
+                "challenge_token": challenge["challenge_token"],
+                "code": current_code(challenge["setup"]["otpauth_uri"]),
+            },
+            headers=as_person,
+        )
+        check(response, action)
 
     def create_organization(self, name: str, slug: str) -> int:
         response = self.http.post(
@@ -194,6 +258,36 @@ class SentinelCore:
             raise SimulatorError(
                 f"Guessing the password of {email} got {response.status_code}"
             )
+        return (time.perf_counter() - started) * 1000
+
+    def sign_in_with_wrong_code(self, email: str, password: str) -> float:
+        """The right password, then a guessed code. The time is the guess's."""
+        response = self.http.post(
+            "/auth/login", json={"email": email, "password": password}
+        )
+        challenge = check(response, f"Opening a sign-in as {email}").json()
+        started = time.perf_counter()
+        response = self.http.post(
+            "/auth/mfa",
+            json={
+                "challenge_token": challenge["challenge_token"],
+                "code": WRONG_CODE,
+            },
+        )
+        if response.status_code not in (401, 429):
+            raise SimulatorError(
+                f"Guessing a code of {email} got {response.status_code}"
+            )
+        return (time.perf_counter() - started) * 1000
+
+    def reset_mfa(self, user_id: int) -> float:
+        started = time.perf_counter()
+        response = self.http.post(
+            f"/admin/users/{user_id}/mfa-reset",
+            json={"reason": "Lost phone"},
+            headers=self.as_operator,
+        )
+        check(response, f"Resetting the second factor of user_id={user_id}")
         return (time.perf_counter() - started) * 1000
 
     def grant_admin(self, user_id: int) -> float:

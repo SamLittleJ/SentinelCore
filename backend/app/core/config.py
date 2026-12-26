@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # Seals the audit history (services/audit_chain_service.py). Kept out of
     # the database, so whoever can change the rows cannot seal them again.
     audit_chain_key: SecretStr
+    # Encrypts the authenticator apps' secrets (core/encryption.py). Lost, no
+    # code can be checked and everyone must set up their app again.
+    mfa_encryption_key: SecretStr
     # Only HMAC algorithms: tokens are signed and verified with SECRET_KEY.
     algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_issuer: str = "sentinelcore"
@@ -27,6 +30,14 @@ class Settings(BaseSettings):
     # (services/sign_in_limit_service.py).
     login_address_burst: int = Field(default=20, ge=1)
     login_address_failures_per_hour: int = Field(default=6, ge=1)
+    # A step that waits for a code: a sign-in after the right password, or an
+    # authenticator app being set up. It allows this many wrong codes.
+    mfa_challenge_minutes: int = Field(default=5, ge=1, le=30)
+    mfa_challenge_max_failures: int = Field(default=5, ge=1)
+    # Wrong codes for one account within the window that raise an incident:
+    # whoever types them already has the password.
+    detection_mfa_min_failures: int = Field(default=3, ge=2)
+    detection_mfa_window_minutes: int = Field(default=15, ge=1)
     # Password spray: failed sign-ins for this many different emails from one
     # address within the window raise an incident.
     detection_spray_min_accounts: int = Field(default=10, ge=2)
@@ -115,6 +126,24 @@ class Settings(BaseSettings):
         # One leaked key must not open both the sessions and the seal.
         if self.audit_chain_key.get_secret_value() == self.secret_key:
             raise ValueError("AUDIT_CHAIN_KEY must differ from SECRET_KEY")
+        return self
+
+    @field_validator("mfa_encryption_key")
+    @classmethod
+    def check_mfa_encryption_key_length(cls, value: SecretStr) -> SecretStr:
+        if len(value.get_secret_value().encode()) < 32:
+            raise ValueError("MFA_ENCRYPTION_KEY must be at least 32 bytes long")
+        return value
+
+    @model_validator(mode="after")
+    def check_mfa_encryption_key_differs(self) -> Self:
+        if self.mfa_encryption_key.get_secret_value() in (
+            self.secret_key,
+            self.audit_chain_key.get_secret_value(),
+        ):
+            raise ValueError(
+                "MFA_ENCRYPTION_KEY must differ from SECRET_KEY and AUDIT_CHAIN_KEY"
+            )
         return self
 
     @model_validator(mode="after")

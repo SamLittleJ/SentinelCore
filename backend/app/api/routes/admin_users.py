@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_client_ip, get_db, read_scope, require_role
 from app.models.audit_log import AuditEventType
 from app.models.user import User, UserRole
+from app.schemas.mfa import MfaResetRequest
 from app.schemas.pagination import Page
 from app.schemas.password import PasswordResetCreate, PasswordResetCreated
 from app.schemas.security_event import AccountActivityFilters, SecurityEventRead
@@ -19,6 +20,7 @@ from app.schemas.user import (
     UserStatusUpdate,
 )
 from app.services.audit_service import audit_read, create_audit_log
+from app.services.mfa_service import reset_mfa
 from app.services.password_service import create_password_reset
 from app.services.security_event_service import list_user_activity
 from app.services.tenancy import scope_of
@@ -365,3 +367,38 @@ def make_password_reset(
     return PasswordResetCreated(
         prefix=reset.prefix, expires_at=reset.expires_at, token=token
     )
+
+
+@router.post("/{user_id}/mfa-reset", response_model=SessionsRevoked)
+def reset_user_mfa(
+    user_id: int,
+    reset_in: MfaResetRequest,
+    db: Annotated[Session, Depends(get_db)],
+    client_ip: Annotated[str | None, Depends(get_client_ip)],
+    current_user: Annotated[
+        User,
+        Depends(require_role(UserRole.ADMIN, UserRole.OWNER)),
+    ],
+) -> SessionsRevoked:
+    """Remove the second factor of someone who lost their phone and their
+    recovery codes, and sign them out. A role that must have one sets it up
+    again at the next sign-in."""
+    target_user = _get_user_or_404(db, user_id, current_user)
+
+    _ensure_can_manage_account(
+        current_user,
+        target_user,
+        self_detail="Manage your own second factor from your account",
+        owner_detail="The owner's second factor is reset from the command line",
+        admin_detail="Only an owner can reset the second factor of an admin",
+    )
+    if not target_user.mfa_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This account has no second factor",
+        )
+
+    revoked = reset_mfa(
+        db, target_user, current_user, reset_in.reason, ip_address=client_ip
+    )
+    return SessionsRevoked(revoked_sessions=revoked)

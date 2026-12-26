@@ -97,7 +97,9 @@ echo "==> The audit history's seal"
 cat <<INFO
 
 SentinelCore demo: http://localhost:5173
-Sign in as $OWNER_EMAIL; the password is in .demo/owner.txt.
+Sign in as $OWNER_EMAIL; the password is in .demo/owner.txt. Sign-in also
+asks for a code: \`make demo-code\` prints the owner's current one, and
+\`make demo-code ACCOUNT=acme-admin\` an admin's.
 The admins of Acme, Globex and Initech (suspended) are in .demo/*-admin.txt.
 The data is synthetic. Ctrl+C stops the demo; 'make demo-clean' removes it.
 

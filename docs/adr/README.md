@@ -1,6 +1,6 @@
 # Architecture decision records
 
-The decisions that shape SentinelCore's architecture, one file each, in the [MADR](https://adr.github.io/madr/) format: the context, the options considered, the decision and its consequences. They were written in November 2026 from the [decisions log](../02-decisions-log.md), which stays the complete record of every decision, small ones included; each record links to its sections there, and its date is when the decision first reached the code. Where the log does not record the alternatives that were weighed, the options listed are the ones the decision rules out, stated afterwards.
+The decisions that shape SentinelCore's architecture, one file each, in the [MADR](https://adr.github.io/madr/) format: the context, the options considered, the decision and its consequences. The first twelve were written in November 2026 from the [decisions log](../02-decisions-log.md), which stays the complete record of every decision, small ones included; each record links to its sections there, and its date is when the decision first reached the code. Where the log does not record the alternatives that were weighed, the options listed are the ones the decision rules out, stated afterwards.
 
 A decision that is changed later keeps its file, marked *Superseded by* the record that replaces it.
 
@@ -18,3 +18,4 @@ A decision that is changed later keeps its file, marked *Superseded by* the reco
 | [0010](0010-falco-via-ingestion.md) | Falco's runtime alerts enter SentinelCore as platform detections | 2026-11-06 | Accepted |
 | [0011](0011-gitops.md) | GitOps with Argo CD: a deployment is a merged pull request naming verified digests | 2026-11-21 | Accepted |
 | [0012](0012-progressive-delivery-and-previews.md) | Progressive delivery: a canary by pods with synthetic traffic, and previews whose isolation comes from main | 2026-11-22 | Accepted |
+| [0013](0013-second-factor.md) | A second factor with TOTP, mandatory for the roles that reach other people's data | 2026-12-25 | Accepted |

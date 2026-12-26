@@ -35,6 +35,7 @@ describe('account actions', () => {
       changeStatus: false,
       changeRole: false,
       resetPassword: false,
+      resetMfa: false,
     })
   })
 
@@ -45,6 +46,16 @@ describe('account actions', () => {
     expect(
       accountActions(actor('security_analyst'), target('user'), NOW).actions.resetPassword,
     ).toBe(false)
+  })
+
+  it('offers a second factor reset on the same hierarchy, and only when there is one', () => {
+    const offered = (by: Role, to: Role, enabled = true) =>
+      accountActions(actor(by), target(to, { mfa_enabled: enabled }), NOW).actions.resetMfa
+    expect(offered('admin', 'user')).toBe(true)
+    expect(offered('admin', 'user', false)).toBe(false)
+    expect(offered('admin', 'admin')).toBe(false)
+    expect(offered('owner', 'admin')).toBe(true)
+    expect(offered('security_analyst', 'user')).toBe(false)
   })
 
   it('offers unlocking only while a lock is in force', () => {

@@ -1,6 +1,7 @@
 import random
 import subprocess
 import sys
+import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import totp
 from app.core.config import settings
 from app.models.api_key import ApiKey
 from app.models.invitation import Invitation
@@ -42,9 +44,13 @@ from simulator.demo import (
     seed_demo,
     write_accounts,
 )
+from simulator.demo_code import secret_of
 from simulator.population import build_organization, build_quiet_organization
 from tests.conftest import rewriting_history
 from tests.test_simulator import SIMULATOR_ADDRESS_BURST, from_address
+
+# As the simulator meets it: operators must have a second factor.
+pytestmark = pytest.mark.enforces_mfa
 
 OWNER_EMAIL = "owner@sim.example.com"
 OWNER_PASSWORD = "owner-password-1"
@@ -149,7 +155,7 @@ def operators(
     )
     owner = SentinelCore(client, from_address=from_address)
     admin, analyst = SentinelCore(client), SentinelCore(client)
-    owner.log_in(OWNER_EMAIL, OWNER_PASSWORD)
+    owner.log_in(OWNER_EMAIL, OWNER_PASSWORD, enroll=True)
     return owner, admin, analyst
 
 
@@ -337,7 +343,13 @@ def test_the_demo_keeps_three_organizations_apart(
     assert set(accounts) == {"acme-admin.txt", "globex-admin.txt", "initech-admin.txt"}
     globex_admin = SentinelCore(client)
     globex_admin.log_in(
-        accounts["globex-admin.txt"].email, accounts["globex-admin.txt"].password
+        accounts["globex-admin.txt"].email,
+        accounts["globex-admin.txt"].password,
+        # The next step's code: this step's may be the one that enrolled it.
+        ask_code=lambda: totp.code_for(
+            secret_of(accounts["globex-admin.txt"].otpauth_uri),
+            totp.step_at(time.time()) + 1,
+        ),
     )
     events = client.get(
         "/security/events", params={"limit": 200}, headers=globex_admin.as_operator
@@ -407,9 +419,17 @@ def test_the_admins_passwords_are_written_for_the_user_alone(tmp_path) -> None:
     write_accounts(
         tmp_path,
         [
-            Account("acme-admin.txt", "andreea.vasile@acme.example", "first-secret-1"),
             Account(
-                "globex-admin.txt", "matei.radulescu@globex.example", "second-secret"
+                "acme-admin.txt",
+                "andreea.vasile@acme.example",
+                "first-secret-1",
+                "otpauth://a",
+            ),
+            Account(
+                "globex-admin.txt",
+                "matei.radulescu@globex.example",
+                "second-secret",
+                "otpauth://b",
             ),
         ],
     )
@@ -420,8 +440,10 @@ def test_the_admins_passwords_are_written_for_the_user_alone(tmp_path) -> None:
         "SentinelCore demo account (local only)\n"
         "email: matei.radulescu@globex.example\n"
         "password: second-secret\n"
+        "authenticator: otpauth://b\n"
     )
-    assert "second-secret" not in repr(Account("x", "y", "second-secret"))
+    shown = repr(Account("x", "y", "second-secret", "otpauth://b"))
+    assert "second-secret" not in shown and "otpauth" not in shown
 
 
 # The command line

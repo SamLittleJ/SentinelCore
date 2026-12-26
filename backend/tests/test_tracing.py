@@ -119,7 +119,13 @@ def test_spans_keep_no_query_string_address_or_header(
     assert response.status_code == 401
     finished = spans()
     written = json.dumps([dict(span.attributes or {}) for span in finished])
-    for private in (EMAIL, "traced%40example.com", "secret", "TracedBrowser"):
+    for private in (
+        EMAIL,
+        "traced%40example.com",
+        "secret-value",
+        "session=secret",
+        "TracedBrowser",
+    ):
         assert private not in written
     attributes = server_span(finished).attributes or {}
     assert not any(tracing.is_private(key) for key in attributes)

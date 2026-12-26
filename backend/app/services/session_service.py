@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.models.mfa import MfaChallenge
 from app.models.user import User
 from app.models.user_session import UserSession
 
@@ -66,10 +67,12 @@ def stage_revoke_all_sessions(
 ) -> int:
     """Mark every active session of `user_id` as revoked, except
     `keep_session_id`, without committing, so callers can commit it together
-    with related changes.
+    with related changes. Sign-ins that still wait for a code are dropped
+    too: their password may be the reason everything is being signed out.
 
     Returns the number of sessions revoked.
     """
+    db.execute(delete(MfaChallenge).where(MfaChallenge.user_id == user_id))
     statement = update(UserSession).where(
         UserSession.user_id == user_id, _active_sessions_condition()
     )

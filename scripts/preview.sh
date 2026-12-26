@@ -95,6 +95,9 @@ if [[ "$SEED" == 1 ]]; then
   unset database
 fi
 
+if [[ -f "$STATE/$NAMESPACE/owner.txt" ]]; then
+  say "The accounts have their second factor; what an authenticator app needs is in ${STATE#"$ROOT/"}/$NAMESPACE/"
+fi
 say "Preview of pull request $PR: http://127.0.0.1:$PORT (Ctrl-C stops it)"
 say "Sign in as $OWNER_EMAIL; the password is in ${STATE#"$ROOT/"}/$NAMESPACE.txt"
 kubectl port-forward -n "$NAMESPACE" --address 127.0.0.1 svc/sentinelcore-console "$PORT:8080"

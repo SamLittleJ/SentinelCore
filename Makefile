@@ -1,10 +1,14 @@
-.PHONY: help demo demo-clean evaluate-rba evaluate-rba-offline screenshots images lock lock-scanners verify tools up down grafana incident cluster-check deploy-lint scan scan-images verify-images backup backup-check gitops-up gitops-down argocd preview deploy-pr
+.PHONY: help demo demo-clean evaluate-rba evaluate-rba-offline screenshots demo-code images lock lock-scanners verify tools up down grafana incident cluster-check deploy-lint scan scan-images verify-images backup backup-check gitops-up gitops-down argocd preview deploy-pr
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-14s %s\n", $$1, $$2}'
 
 demo: ## A fresh demo database with 90 days of three synthetic organizations, then the app on it
 	@./scripts/demo.sh
+
+ACCOUNT ?= owner
+demo-code: ## The second factor code now of a `make demo` account: ACCOUNT=owner (default), acme-admin, globex-admin
+	@cd backend && .venv/bin/python -m simulator.demo_code ../.demo/$(ACCOUNT).txt
 
 screenshots: ## The README's pictures (docs/images/), from a running `make demo`
 	@backend/.venv/bin/python scripts/screenshots.py

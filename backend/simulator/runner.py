@@ -18,10 +18,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from simulator.attacks import (
+    MFA_PEOPLE,
     NEIGHBOUR_PEOPLE,
     Attack,
     Step,
     plan_attacks,
+    plan_mfa_attacks,
     plan_shared_vpn,
 )
 from simulator.client import SentinelCore
@@ -76,6 +78,10 @@ def play_step(api: SentinelCore, step: Step) -> tuple[datetime, float]:
         return sent_at, api.sign_in_with_wrong_password(step.email, step.address)
     if step.kind == "grant_admin" and step.user_id is not None:
         return sent_at, api.grant_admin(step.user_id)
+    if step.kind == "wrong_code" and step.email and step.password:
+        return sent_at, api.sign_in_with_wrong_code(step.email, step.password)
+    if step.kind == "reset_mfa" and step.user_id is not None:
+        return sent_at, api.reset_mfa(step.user_id)
     raise ValueError(f"Incomplete {step.kind} step")
 
 
@@ -100,6 +106,34 @@ def add_neighbour(
             organization_id=neighbour_id,
         )
     return people
+
+
+def add_mfa_people(
+    api: SentinelCore,
+    seed: int,
+    tag: str,
+    organization: Organization,
+    organization_id: int,
+) -> tuple[list[Person], dict[str, int]]:
+    """People of the organization with a second factor, and nothing else. New
+    accounts, since setting it up is a sign-in from the simulator's address,
+    which an account with a history would be flagged for."""
+    # Simulated behaviour, not a secret.
+    rng = random.Random(seed + 2)  # nosec B311
+    taken = frozenset(person.handle for person in organization.people)
+    people = make_people(
+        rng, f"{tag}.mfa", MFA_PEOPLE, organization.domain, taken=taken
+    )
+    user_ids = {}
+    for person in people:
+        user_ids[person.email] = api.add_person(
+            f"{person.handle}.{tag}.mfa",
+            person.email,
+            person.password,
+            organization_id=organization_id,
+        )
+        api.turn_on_mfa(person.email, person.password)
+    return people, user_ids
 
 
 def simulate(api: SentinelCore, seed: int) -> Observations:
@@ -140,12 +174,16 @@ def simulate(api: SentinelCore, seed: int) -> Observations:
             for step in typos:
                 play_step(api, step)
             cases.append(vpn)
+        mfa_people, mfa_ids = add_mfa_people(
+            api, seed, tag, organization, organization_id
+        )
         routine_alerts = api.alerts_after(last_id)
         if routine_alerts:
             last_id = routine_alerts[-1]["id"]
 
         runs = []
         attacks = plan_attacks(rng, started_at, organization, user_ids, neighbour)
+        attacks += plan_mfa_attacks(mfa_people, mfa_ids)
         for attack in attacks:
             run = AttackRun(attack)
             for step in attack.steps:

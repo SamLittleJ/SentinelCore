@@ -35,6 +35,12 @@ export const AUDIT_EVENT_TYPES = [
   'password_changed',
   'password_reset_created',
   'password_reset',
+  'mfa_enabled',
+  'mfa_disabled',
+  'mfa_reset',
+  'mfa_code_failed',
+  'recovery_code_used',
+  'recovery_codes_regenerated',
 ] as const
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number]
 
@@ -312,6 +318,14 @@ export interface CreatedPasswordReset {
 
 export function createPasswordReset(userId: number, reason: string): Promise<CreatedPasswordReset> {
   return apiRequest<CreatedPasswordReset>(`/admin/users/${userId}/password-reset`, {
+    method: 'POST',
+    body: { reason },
+  })
+}
+
+/** Removes the account's second factor and closes its sessions. */
+export function resetMfa(userId: number, reason: string): Promise<{ revoked_sessions: number }> {
+  return apiRequest<{ revoked_sessions: number }>(`/admin/users/${userId}/mfa-reset`, {
     method: 'POST',
     body: { reason },
   })

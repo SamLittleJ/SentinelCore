@@ -921,3 +921,15 @@ Decided in one design session, in rounds, each with a recommended answer:
 - Changing the password signs out the other sessions but keeps the current one; using a reset link signs out all of them.
 - A link lasts 24 hours by default, works once, needs a reason, and is voided when its author loses the right to act on the account, as invitations are.
 - The migration's downgrade refuses to delete audit rows of the new types, since they are part of the sealed chain.
+
+## Second factor (TOTP)
+
+- The second of the two pull requests grilled as `mfa-totp`; [ADR 0013](adr/0013-second-factor.md) has the options and the main decision.
+- Mandatory for the owner, admins and analysts, who read or change other people's accounts; optional for users. No setting per organization.
+- Enrollment is forced at sign-in rather than suggested after it, so no privileged session ever exists without a second factor. Sessions opened before the deployment live out their 30 minutes.
+- Wrong codes share the email's lockout with wrong passwords. Whoever knows the password can therefore lock the person out for 15 minutes, as anyone already could with wrong passwords.
+- One endpoint, `/auth/mfa`, finishes both the browser's and the API clients' sign-in: the challenge remembers which it was.
+- `/auth/token` refuses accounts that need a second factor instead of accepting a code in a form field that OAuth2 does not define.
+- Guessed codes are an incident, not a warning: the password is already known to whoever guesses. A reset is a warning, since most are honest.
+- The demo keeps its codes in files next to its passwords. That defeats a second factor and is acceptable only for synthetic data.
+- `qrcode` in the console computes the QR code, drawn as SVG by React; no image service sees the secret and the Content Security Policy is unchanged.

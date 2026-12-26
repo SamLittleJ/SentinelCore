@@ -18,7 +18,7 @@ image:
 
 # Created by `make up` when missing, never written here.
 secrets:
-  # SECRET_KEY, AUDIT_CHAIN_KEY, METRICS_TOKEN, DATABASE_URL (the API's role).
+  # SECRET_KEY, AUDIT_CHAIN_KEY, MFA_ENCRYPTION_KEY, METRICS_TOKEN, DATABASE_URL (the API's role).
   api: sentinelcore-api
   # MIGRATIONS_DATABASE_URL (the owner of the tables): the migration Job only.
   migrations: sentinelcore-migrations

@@ -5,9 +5,10 @@ address, at real time, so the API's detection sees it as it would a real one.
     python -m simulator.incident --base-url http://localhost:8080/api \\
         --owner-email owner@example.com
 
-The owner's password comes from SENTINELCORE_OWNER_PASSWORD or a prompt. Each
-step prints its UTC time, for the postmortem's timeline. The second half, a
-shell in the API's container that Falco must catch, is scripts/incident.sh's.
+The owner's password comes from SENTINELCORE_OWNER_PASSWORD or a prompt, and
+the code of the owner's second factor from a prompt. Each step prints its UTC
+time, for the postmortem's timeline. The second half, a shell in the API's
+container that Falco must catch, is scripts/incident.sh's.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from simulator.__main__ import LOCAL_HOSTS
+from simulator.__main__ import LOCAL_HOSTS, ask_owner_code
 from simulator.client import SentinelCore, SimulatorError
 
 # Above the spray rule's ten accounts and under the twenty failures an
@@ -85,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     with httpx.Client(base_url=args.base_url, timeout=60) as http:
         owner = SentinelCore(http)
         try:
-            owner.log_in(args.owner_email, password)
+            owner.log_in(args.owner_email, password, ask_code=ask_owner_code)
             play(owner, slug)
         except (SimulatorError, httpx.HTTPError) as error:
             print(error, file=sys.stderr)

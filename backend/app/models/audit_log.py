@@ -69,6 +69,12 @@ class AuditEventType(StrEnum):
     PASSWORD_CHANGED = "password_changed"  # nosec B105
     PASSWORD_RESET_CREATED = "password_reset_created"  # nosec B105
     PASSWORD_RESET = "password_reset"  # nosec B105
+    MFA_ENABLED = "mfa_enabled"
+    MFA_DISABLED = "mfa_disabled"
+    MFA_RESET = "mfa_reset"
+    MFA_CODE_FAILED = "mfa_code_failed"
+    RECOVERY_CODE_USED = "recovery_code_used"
+    RECOVERY_CODES_REGENERATED = "recovery_codes_regenerated"
 
 
 class AuditLog(Base):

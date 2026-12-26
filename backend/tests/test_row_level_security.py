@@ -29,17 +29,21 @@ from app.models.api_key import ApiKey
 from app.models.api_key_usage import ApiKeyUsage
 from app.models.audit_log import AuditLog
 from app.models.invitation import Invitation
+from app.models.mfa import MfaChallenge, MfaPurpose, MfaRecoveryCode
 from app.models.organization import Organization
 from app.models.password_reset import PasswordReset
 from app.models.security_event import SecurityEvent, SecurityEventType, SecuritySeverity
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.models.user_session import UserSession
+from app.services.mfa_service import open_challenge
 from app.services.tenancy import EVERYTHING, Scope
+from tests.accounts import turn_on_mfa
 from tests.conftest import (
     TEST_DATABASE_URL,
     OwnerSessionLocal,
     TestingSessionLocal,
     serve_requests_from,
+    system_session,
 )
 from tests.test_organizations import headers_for, ingest, new_key, sign_in
 from tests.test_tenant_isolation import (  # noqa: F401  Fixtures.
@@ -66,6 +70,8 @@ TABLES: dict[type, Callable] = {
     Invitation: lambda: select(Invitation.organization_id),
     ApiKeyUsage: lambda: select(ApiKeyUsage.organization_id),
     PasswordReset: lambda: select(PasswordReset.organization_id),
+    MfaChallenge: lambda: select(MfaChallenge.organization_id),
+    MfaRecoveryCode: lambda: select(MfaRecoveryCode.organization_id),
 }
 # How many rows each table has, whoever may see them.
 ROW_COUNT = "SELECT count(*) FROM {}"
@@ -100,6 +106,19 @@ def records(
             headers=platform.owner,
         )
         assert response.status_code == 201, response.text
+    # Recovery codes, and a sign-in that waits for its code. The owner has
+    # both too, as rows of the platform.
+    for user_id in (*(platform.ids[user] for user in ("alice", "gina")), None):
+        with system_session() as db:
+            account = (
+                db.get(User, user_id)
+                if user_id
+                else db.scalar(select(User).where(User.role == UserRole.OWNER))
+            )
+            assert account is not None
+            turn_on_mfa(account.id)
+            db.refresh(account)
+            open_challenge(db, account, MfaPurpose.TOKEN_SIGN_IN)
     assert all(rows_in(model) for model in TABLES)
     return platform
 

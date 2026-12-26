@@ -27,7 +27,7 @@ def owner(client: TestClient, db_session: Session) -> SentinelCore:
     )
     # One address of its own: the rule skips events without one.
     api = SentinelCore(from_address("198.51.100.20"))
-    api.log_in(OWNER_EMAIL, OWNER_PASSWORD)
+    api.log_in(OWNER_EMAIL, OWNER_PASSWORD, enroll=True)
     return api
 
 

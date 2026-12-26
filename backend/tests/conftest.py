@@ -25,6 +25,7 @@ import os
 # settings are read; an environment variable wins over .env.
 TEST_AUDIT_CHAIN_KEY = "test-audit-chain-key-for-sentinelcore-tests"
 os.environ.setdefault("AUDIT_CHAIN_KEY", TEST_AUDIT_CHAIN_KEY)
+os.environ.setdefault("MFA_ENCRYPTION_KEY", "test-mfa-encryption-key-for-sentinelcore")
 
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
@@ -42,6 +43,7 @@ from app.api.deps import get_db
 from app.core.config import settings
 from app.core.row_security import APP_ROLE, restrict_rows
 from app.main import app, create_app
+from app.services import mfa_service
 from app.services.audit_chain_service import verify_chains
 from app.services.tenancy import SYSTEM
 
@@ -111,6 +113,18 @@ def db_session(schema: None, request: pytest.FixtureRequest) -> Generator[Sessio
         with system_session() as check:
             broken = [chain for chain in verify_chains(check) if not chain.intact]
         assert not broken, f"Audit chains broken by the test: {broken}"
+
+
+@pytest.fixture(autouse=True)
+def optional_mfa(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Most tests sign in as an operator to test something else, and one code
+    works only once in thirty seconds, so no role must have a second factor
+    unless the test is marked `enforces_mfa`. An account that has one is still
+    asked for its code."""
+    if request.node.get_closest_marker("enforces_mfa") is None:
+        monkeypatch.setattr(mfa_service, "MFA_ROLES", frozenset())
 
 
 @contextmanager

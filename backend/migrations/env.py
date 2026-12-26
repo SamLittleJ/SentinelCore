@@ -10,6 +10,7 @@ from app.models import (  # noqa: F401
     api_key_usage,
     audit_log,
     invitation,
+    mfa,
     organization,
     password_reset,
     security_event,

@@ -39,6 +39,7 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
   fail "the API does not answer at $URL"
 
 echo "$(now) incident drill starts on the make up cluster"
+echo "The owner's second factor code is asked for next; set it up in the console first."
 (cd "$ROOT/backend" && SENTINELCORE_OWNER_PASSWORD="$(cat "$STATE/owner.txt")" \
   .venv/bin/python -m simulator.incident --base-url "$URL/api" --owner-email "$OWNER_EMAIL")
 

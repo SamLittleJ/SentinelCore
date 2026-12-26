@@ -7,6 +7,7 @@ from app.core.metrics import SESSIONS_DELETED
 from app.core.row_security import restrict_rows
 from app.services.api_key_usage_service import delete_old_usage
 from app.services.audit_chain_service import check_audit_chains
+from app.services.mfa_service import delete_expired_challenges
 from app.services.session_service import delete_stale_sessions
 from app.services.sign_in_limit_service import delete_full_buckets
 from app.services.tenancy import SYSTEM
@@ -16,14 +17,15 @@ logger = logging.getLogger(__name__)
 
 def run_session_cleanup() -> int:
     """Delete stale sessions, of every account, the API keys' old hourly
-    counts and the sign-in limits of addresses whose buckets filled up again,
-    then check the audit chains, in a database session of its own. Returns
-    the sessions deleted."""
+    counts, the sign-in limits of addresses whose buckets filled up again and
+    the expired second factor challenges, then check the audit chains, in a
+    database session of its own. Returns the sessions deleted."""
     with SessionLocal() as db:
         restrict_rows(db, SYSTEM)
         deleted = delete_stale_sessions(db, settings.session_retention_days)
         deleted_usage = delete_old_usage(db, settings.api_key_usage_retention_days)
         deleted_limits = delete_full_buckets(db)
+        deleted_challenges = delete_expired_challenges(db)
         try:
             check_audit_chains(db)
         except Exception:
@@ -40,6 +42,7 @@ def run_session_cleanup() -> int:
             "deleted_api_key_usage_hours": deleted_usage,
             "api_key_usage_retention_days": settings.api_key_usage_retention_days,
             "deleted_sign_in_address_limits": deleted_limits,
+            "deleted_mfa_challenges": deleted_challenges,
         },
     )
     return deleted

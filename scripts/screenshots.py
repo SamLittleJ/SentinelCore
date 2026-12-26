@@ -23,6 +23,10 @@ from pathlib import Path
 from websockets.asyncio.client import connect
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "backend"))
+
+from simulator.demo_code import current_code  # noqa: E402
+
 DEMO = ROOT / ".demo"
 IMAGES = ROOT / "docs" / "images"
 APP = "http://localhost:5173"
@@ -48,18 +52,30 @@ SIGN_IN = """(email, password) => {
 }"""
 
 
+ANSWER = """(code) => {
+  const field = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')
+  const input = document.querySelector('input[autocomplete=one-time-code]')
+  field.set.call(input, code)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  // Once React has enabled the button.
+  setTimeout(() => document.querySelector('button[type=submit]').click(), 200)
+}"""
+
+
 def fail(message: str) -> None:
     sys.exit(f"make screenshots: {message}")
 
 
-def account(file: str) -> tuple[str, str]:
+def account(file: str) -> tuple[str, str, str]:
     path = DEMO / file
     if not path.exists():
         fail(f"{path.relative_to(ROOT)} is missing; run `make demo` first")
     fields = dict(
         line.split(": ", 1) for line in path.read_text().splitlines() if ": " in line
     )
-    return fields["email"], fields["password"]
+    if "authenticator" not in fields:
+        fail(f"{path.relative_to(ROOT)} has no authenticator; restart `make demo`")
+    return fields["email"], fields["password"], current_code(fields["authenticator"])
 
 
 class Browser:
@@ -114,7 +130,7 @@ class Browser:
         await asyncio.sleep(1.5)
 
     async def sign_in(self, file: str) -> None:
-        email, password = account(file)
+        email, password, code = account(file)
         await self.send("storage.deleteCookies")
         await self.send(
             "browsingContext.navigate",
@@ -132,6 +148,17 @@ class Browser:
                 {"type": "string", "value": email},
                 {"type": "string", "value": password},
             ],
+            target={"context": self.context},
+            awaitPromise=False,
+        )
+        await self.wait_for(
+            "!!document.querySelector('input[autocomplete=one-time-code]')",
+            "the second step",
+        )
+        await self.send(
+            "script.callFunction",
+            functionDeclaration=ANSWER,
+            arguments=[{"type": "string", "value": code}],
             target={"context": self.context},
             awaitPromise=False,
         )
