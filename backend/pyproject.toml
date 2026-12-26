@@ -33,10 +33,10 @@ dependencies = [
 dev = [
     "pytest>=9.0",
     "httpx>=0.28",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "bandit[toml]>=1.9",
     # Generates requirements.lock, the image's pinned dependencies.
-    "uv==0.13.9",
+    "uv==0.14.0",
 ]
 
 [tool.setuptools.packages.find]
