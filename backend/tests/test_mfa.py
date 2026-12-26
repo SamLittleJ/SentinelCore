@@ -738,7 +738,7 @@ def test_the_owner_is_reset_from_the_command_line(
 
     cli.main(["reset-mfa", "--email", "Owner@example.com"])
 
-    assert "signed out 1 session(s)" in capsys.readouterr().out
+    assert "signed out every session" in capsys.readouterr().out
     assert client.get("/users/me", headers=headers).status_code == 401
     assert start(client, "owner")["status"] == "mfa_enrollment_required"
     assert len(events_of(db_session, SecurityEventType.MFA_RESET_DETECTED)) == 1

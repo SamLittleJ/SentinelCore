@@ -144,11 +144,10 @@ def _reset_mfa(email: str) -> None:
             raise SystemExit(f"No account has the email {email}.")
         if not user.mfa_enabled:
             raise SystemExit(f"{user.email} has no second factor.")
-        revoked = reset_mfa(db, user, None, "run on the server")
-        print(
-            f"Removed the second factor of {user.email} (user_id={user.id}) "
-            f"and signed out {revoked} session(s)."
-        )
+        shown = f"{user.email} (user_id={user.id})"
+        # Not its count: CodeQL takes the result of an "mfa" function for a secret.
+        reset_mfa(db, user, None, "run on the server")
+    print(f"Removed the second factor of {shown} and signed out every session.")
 
 
 def _grant_api_login() -> None:
